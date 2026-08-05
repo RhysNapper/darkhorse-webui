@@ -1,8 +1,11 @@
 <!--
-  DarkHorse fork · Wave A (P4-core)
+  DarkHorse fork · Wave A (P4-core) + P4b polish
 
-  Project (folder) page tab shell. Renders a sticky tab bar for the five
-  project tabs and dynamically imports whichever tab component is active.
+  Project (folder) page shell. Layout:
+    - Project header (icon + name + description, top of page)
+    - Sticky tab bar directly under the header
+    - Content area below tab bar (max-width container, gutter, breathing room)
+
   Active tab is derived from `location.hash` (source of truth), updated via
   `history.replaceState` on click so switching tabs never triggers a
   SvelteKit navigation / reload.
@@ -16,7 +19,11 @@
 		HOOK_BRAIN_TAB_MARKER,
 		type ProjectTab
 	} from '$lib/components/folders/contract';
-	import { getActiveTabFromHash, setActiveTabHash } from '$lib/apis/folders/darkhorse';
+	import {
+		getActiveTabFromHash,
+		setActiveTabHash,
+		getFolderDataExtensions
+	} from '$lib/apis/folders/darkhorse';
 
 	export let folder: any;
 
@@ -43,6 +50,8 @@
 		settings: 'Settings',
 		chat: 'Chat'
 	};
+
+	$: ext = getFolderDataExtensions(folder);
 
 	function readHash() {
 		activeTab = getActiveTabFromHash(typeof window !== 'undefined' ? window.location.hash : '');
@@ -118,36 +127,87 @@
 	});
 </script>
 
-<div data-dh-project-page class="w-full h-full flex flex-col">
-	<div
-		data-dh-tab-bar
-		class="sticky top-0 z-10 flex items-center gap-1 px-4 py-2 border-b border-gray-100 dark:border-gray-850 bg-white dark:bg-gray-900"
-	>
-		{#each PROJECT_TABS as tab}
-			<button
-				type="button"
-				data-dh-tab={tab}
-				data-dh-active={activeTab === tab ? 'true' : 'false'}
-				class="px-3 py-1.5 rounded-lg text-sm font-medium transition-colors {activeTab === tab
-					? 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white'
-					: 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-850'}"
-				on:click={() => selectTab(tab)}
-			>
-				{TAB_LABELS[tab]}
-			</button>
-		{/each}
-	</div>
-
+<div data-dh-project-page class="w-full h-full flex flex-col overflow-hidden">
+	<!-- Scrollable region: header + tab bar + tab content all scroll together
+	     inside this container; tab bar becomes sticky on scroll. -->
 	<div class="flex-1 overflow-auto">
-		<!-- P5-hook: brain-tab — integrated (Wave B: BrainTab.svelte loaded above) -->
-		{#if loadError}
-			<div class="p-6 opacity-60">
-				Couldn't load this tab. Try switching tabs or reloading the page.
+		<!-- Project header -->
+		<div data-dh-project-header class="max-w-6xl mx-auto px-6 md:px-8 pt-8 pb-4">
+			<div class="flex items-start gap-4">
+				<!-- Project icon (purple gradient tile) -->
+				<div
+					class="shrink-0 w-14 h-14 rounded-2xl flex items-center justify-center"
+					style="background: linear-gradient(135deg, var(--dh-accent) 0%, var(--dh-accent-strong) 100%);"
+				>
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="white"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						class="w-6 h-6"
+					>
+						<path
+							d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"
+						/>
+					</svg>
+				</div>
+				<div class="min-w-0 flex-1">
+					<h1
+						class="text-2xl md:text-3xl font-semibold text-gray-900 dark:text-white truncate"
+						title={folder?.name}
+					>
+						{folder?.name ?? 'Project'}
+					</h1>
+					{#if ext.description}
+						<p class="mt-1 text-sm text-gray-600 dark:text-gray-400 line-clamp-2">
+							{ext.description}
+						</p>
+					{:else}
+						<p class="mt-1 text-sm opacity-40">No description yet — add one in Settings.</p>
+					{/if}
+				</div>
 			</div>
-		{:else if TabComponent}
-			<svelte:component this={TabComponent} {folder} />
-		{:else}
-			<div class="p-6 opacity-60">Loading…</div>
-		{/if}
+		</div>
+
+		<!-- Sticky tab bar (below header, above content) -->
+		<div
+			data-dh-tab-bar
+			class="sticky top-0 z-20 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-b border-gray-100 dark:border-gray-850"
+		>
+			<div class="max-w-6xl mx-auto px-6 md:px-8">
+				<div class="flex items-center gap-1">
+					{#each PROJECT_TABS as tab}
+						<button
+							type="button"
+							data-dh-tab={tab}
+							data-dh-active={activeTab === tab ? 'true' : 'false'}
+							class="px-4 py-3 text-sm font-medium transition-colors {activeTab === tab
+								? 'text-gray-900 dark:text-white'
+								: 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}"
+							on:click={() => selectTab(tab)}
+						>
+							{TAB_LABELS[tab]}
+						</button>
+					{/each}
+				</div>
+			</div>
+		</div>
+
+		<!-- Tab content -->
+		<div data-dh-tab-content>
+			<!-- P5-hook: brain-tab — integrated (Wave B: BrainTab.svelte loaded above) -->
+			{#if loadError}
+				<div class="max-w-6xl mx-auto px-6 md:px-8 py-8 opacity-60">
+					Couldn't load this tab. Try switching tabs or reloading the page.
+				</div>
+			{:else if TabComponent}
+				<svelte:component this={TabComponent} {folder} />
+			{:else}
+				<div class="max-w-6xl mx-auto px-6 md:px-8 py-8 opacity-60">Loading…</div>
+			{/if}
+		</div>
 	</div>
 </div>

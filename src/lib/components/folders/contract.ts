@@ -1,6 +1,7 @@
 // DarkHorse fork · project (folder) tab shell contract
 // Written by S0 before Wave A / Wave B branch. Neither wave may modify this file.
-// See PATCHES.md 2026-08-06 P3/P4/P5 for context.
+// P4b (2026-08-06) added `right_rail_collapsed` — additive/optional, contract stable.
+// See PATCHES.md for context.
 
 export type ProjectTab = 'overview' | 'files' | 'brain' | 'settings' | 'chat';
 
@@ -16,6 +17,8 @@ export interface FolderDataExtensions {
 	overview_summary_generated_at?: string; // ISO-8601
 	// Wave 2 hook — link folder to a knowledge collection
 	knowledge_id?: string;
+	// P4b polish — user's right-rail collapse preference on Overview tab
+	right_rail_collapsed?: boolean;
 }
 
 // Wave B exports; Wave A consumes via dynamic import in OverviewTab / BrainTab.
