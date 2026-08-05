@@ -39,3 +39,9 @@ Running log of every local modification on top of upstream `open-webui/open-webu
 - Kind: modify
 - Reason: The 4096 MB heap from the prior patch let the build progress from default ~2 GB to a new 4 GB ceiling, but vite's `rendering chunks` phase hits ~3900 MB and OOMs again (run https://github.com/RhysNapper/darkhorse-webui/actions/runs/31019684600 died at ~3m 45s with `Ineffective mark-compacts near heap limit`). `ubuntu-latest` runners have 16 GB RAM, so 8 GB heap is safe. Ref: `local-ai-stack/plans/04-master-plan.md` P2 tail.
 - Upgrade note: On upstream sync, keep line 31 at `--max-old-space-size=8192` unless upstream ships equivalent or moves the frontend build to a larger runner. Consider reverting to 4096 if OWUI ever ships a chunking config that lowers peak memory.
+
+### 2026-08-06 — p3-palette-and-contract — P3 + P4/P5 pre-work
+- Files: `static/darkhorse.css` (add), `src/lib/components/folders/contract.ts` (add), `src/app.html` (modify, +1 line)
+- Kind: add + modify (single line in `app.html`)
+- Reason: P3 CSS palette (DarkHorse purple/gold accent, project page background wash, code block palette). Contract file locks the P4/P5 wave interface (ProjectTab type, FolderDataExtensions, hook markers) before parallel waves branch. `app.html` gets one new `<link>` after the existing `custom.css` line. Ref: `local-ai-stack/plans/04-master-plan.md` P3/P4/P5 stage 4.
+- Upgrade note: On upstream sync, re-apply the single `<link>` insertion in `src/app.html` if lost. `static/` and `src/lib/components/folders/` are DarkHorse-only paths and never conflict.

@@ -1,0 +1,71 @@
+/* DarkHorse palette overlay
+ * Loaded via <link rel="stylesheet" href="/darkhorse.css"> from src/app.html.
+ * Add-only per PATCHES.md 2026-08-06 P3.
+ * Do NOT touch src/app.css or tailwind.config.js.
+ */
+
+:root {
+	--dh-accent: #7c5cff;
+	--dh-accent-strong: #a78bfa;
+	--dh-gold: #d4af37;
+	--dh-project-bg: rgba(124, 92, 255, 0.06);
+	--dh-tab-active: #a78bfa;
+	--dh-tab-hover: rgba(167, 139, 250, 0.12);
+	--dh-code-bg: #0f1117;
+	--dh-code-border: #1f2330;
+	--dh-code-header: #171a24;
+}
+
+html.dark {
+	--dh-project-bg: rgba(124, 92, 255, 0.08);
+	--dh-code-bg: #0b0d13;
+}
+
+/* Project (folder) tab bar accents — additive, matches by data attribute */
+[data-dh-tab] {
+	position: relative;
+	padding: 8px 14px;
+	font-size: 0.875rem;
+	color: inherit;
+	cursor: pointer;
+	transition: background-color 120ms ease, color 120ms ease;
+}
+[data-dh-tab]:hover {
+	background: var(--dh-tab-hover);
+}
+[data-dh-tab][data-dh-active='true'] {
+	color: var(--dh-tab-active);
+}
+[data-dh-tab][data-dh-active='true']::after {
+	content: '';
+	position: absolute;
+	left: 12px;
+	right: 12px;
+	bottom: -1px;
+	height: 2px;
+	background: var(--dh-tab-active);
+	border-radius: 2px;
+}
+
+/* Project page container background wash */
+[data-dh-project-page] {
+	background:
+		radial-gradient(1200px 400px at 50% -100px, var(--dh-project-bg), transparent 60%),
+		transparent;
+}
+
+/* Code block palette (Perplexity-adjacent dark) */
+[data-dh-project-page] pre {
+	background: var(--dh-code-bg);
+	border: 1px solid var(--dh-code-border);
+	border-radius: 8px;
+}
+[data-dh-project-page] pre .code-header,
+[data-dh-project-page] pre header {
+	background: var(--dh-code-header);
+}
+
+/* Gold accent for the DarkHorse mark itself when we ship the logo */
+.dh-mark {
+	color: var(--dh-gold);
+}
