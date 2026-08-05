@@ -33,3 +33,9 @@ Running log of every local modification on top of upstream `open-webui/open-webu
 - Kind: modify
 - Reason: GitHub-hosted `ubuntu-latest` runners have ~7 GB RAM. Node's default ~2 GB heap causes `npm run build` (vite bundling of the OWUI frontend) to abort with SIGABRT during `pyodide:fetch && vite build`. Uncommenting the existing `ENV NODE_OPTIONS="--max-old-space-size=4096"` (already present as a comment upstream at line 31) lets the build complete. Ref: `local-ai-stack/plans/04-master-plan.md` P2 tail; failed run https://github.com/RhysNapper/darkhorse-webui/actions/runs/31013003667.
 - Upgrade note: Upstream left this line as a comment because their maintainers build on higher-memory machines. On any upstream tag sync, re-apply by ensuring line 31 remains uncommented; drop this patch if upstream ships the env active or moves the frontend build to a different runner size.
+
+### 2026-08-06 — bump-node-heap-4096-to-8192 — P2 (CI fix follow-up)
+- Files: `Dockerfile` (line 31)
+- Kind: modify
+- Reason: The 4096 MB heap from the prior patch let the build progress from default ~2 GB to a new 4 GB ceiling, but vite's `rendering chunks` phase hits ~3900 MB and OOMs again (run https://github.com/RhysNapper/darkhorse-webui/actions/runs/31019684600 died at ~3m 45s with `Ineffective mark-compacts near heap limit`). `ubuntu-latest` runners have 16 GB RAM, so 8 GB heap is safe. Ref: `local-ai-stack/plans/04-master-plan.md` P2 tail.
+- Upgrade note: On upstream sync, keep line 31 at `--max-old-space-size=8192` unless upstream ships equivalent or moves the frontend build to a larger runner. Consider reverting to 4096 if OWUI ever ships a chunking config that lowers peak memory.
