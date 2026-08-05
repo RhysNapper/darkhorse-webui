@@ -27,3 +27,9 @@ Running log of every local modification on top of upstream `open-webui/open-webu
 - Kind: add
 - Reason: P2 bootstrap per `local-ai-stack/plans/04-master-plan.md` — patch-fork infrastructure only, no OWUI code touched.
 - Upgrade note: These three files travel with `darkhorse` across every upstream sync; never live upstream.
+
+### 2026-08-06 — enable-node-heap-4gb — P2 (CI fix)
+- Files: `Dockerfile` (line 31)
+- Kind: modify
+- Reason: GitHub-hosted `ubuntu-latest` runners have ~7 GB RAM. Node's default ~2 GB heap causes `npm run build` (vite bundling of the OWUI frontend) to abort with SIGABRT during `pyodide:fetch && vite build`. Uncommenting the existing `ENV NODE_OPTIONS="--max-old-space-size=4096"` (already present as a comment upstream at line 31) lets the build complete. Ref: `local-ai-stack/plans/04-master-plan.md` P2 tail; failed run https://github.com/RhysNapper/darkhorse-webui/actions/runs/31013003667.
+- Upgrade note: Upstream left this line as a comment because their maintainers build on higher-memory machines. On any upstream tag sync, re-apply by ensuring line 31 remains uncommented; drop this patch if upstream ships the env active or moves the frontend build to a different runner size.
