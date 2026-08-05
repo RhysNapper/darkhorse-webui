@@ -4,8 +4,8 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import Chat from '$lib/components/chat/Chat.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
+	import ProjectTabs from '$lib/components/folders/ProjectTabs.svelte';
 	import { getFolderById } from '$lib/apis/folders';
 	import { selectedFolder } from '$lib/stores';
 
@@ -43,8 +43,12 @@
 	});
 </script>
 
+<svelte:head>
+	<title>{$selectedFolder?.name ?? 'Project'}</title>
+</svelte:head>
+
 {#if ready}
-	<Chat />
+	<ProjectTabs folder={$selectedFolder} />
 {:else}
 	<div class="w-full h-screen flex items-center justify-center">
 		<Spinner />
