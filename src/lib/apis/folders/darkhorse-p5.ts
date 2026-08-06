@@ -12,52 +12,13 @@
 
 import { WEBUI_API_BASE_URL } from '$lib/constants';
 import { getFolderById, getSharedFolderChats, updateFolderById } from '$lib/apis/folders';
-import type { BrainFetcher, BrainMemoryRow, OverviewSummarizer } from '$lib/components/folders/contract';
+import type { OverviewSummarizer } from '$lib/components/folders/contract';
 
-/**
- * listFolderMemories
- *
- * Reads mem0 memories tagged `folder_id=<folderId>` via the OWUI `tools`
- * function `list_folder_memories` (see p1_artifacts/list_folder_memories.py),
- * invoked through OWUI v0.11's user-scope function-run endpoint:
- *
- *   POST /api/v1/functions/list_folder_memories/run
- *   body: { args: { folder_id } }
- *
- * If the function isn't installed yet (404) or any other error occurs, this
- * fails open to an empty array and surfaces a one-time console note — the
- * caller (BrainTab.svelte) is responsible for rendering its own empty state.
- */
-export const listFolderMemories: BrainFetcher = async (folderId: string): Promise<BrainMemoryRow[]> => {
-	if (!folderId) return [];
-
-	try {
-		const res = await fetch(`${WEBUI_API_BASE_URL}/functions/list_folder_memories/run`, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json',
-				Authorization: `Bearer ${localStorage.token}`
-			},
-			body: JSON.stringify({ args: { folder_id: folderId } })
-		});
-
-		if (!res.ok) {
-			if (res.status === 404) {
-				console.warn(
-					"[darkhorse-p5] 'list_folder_memories' OWUI function is not installed. " +
-						'Install it to enable the Brain tab.'
-				);
-			}
-			return [];
-		}
-
-		const j = await res.json();
-		return Array.isArray(j?.result) ? (j.result as BrainMemoryRow[]) : [];
-	} catch (err) {
-		console.error('[darkhorse-p5] listFolderMemories failed, returning empty list:', err);
-		return [];
-	}
-};
+// P8: listFolderMemories was removed. It POSTed to
+// `/api/v1/functions/list_folder_memories/run`, but OWUI has no such HTTP
+// endpoint — functions are chat-pipeline filters/actions, not queryable
+// routes. The read path will return via a future backend endpoint that talks
+// directly to mem0 with folder_id tagging.
 
 /**
  * generateOverviewSummary

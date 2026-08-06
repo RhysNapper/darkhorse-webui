@@ -18,15 +18,19 @@
 	import { toast } from 'svelte-sonner';
 
 	import { setFolderDataExtensions } from '$lib/apis/folders/darkhorse';
-	import { listFolderMemories } from '$lib/apis/folders/darkhorse-p5';
 	import { createNewKnowledge } from '$lib/apis/knowledge';
 	import type { BrainMemoryRow } from '$lib/components/folders/contract';
 
 	// Minimal shape — this wave only needs `id` off the folder object.
 	export let folder: { id: string; [key: string]: any };
 
+	// P8: read-side mem0 integration is not wired yet. Prior versions POSTed to
+	// `/api/v1/functions/list_folder_memories/run`, but OWUI has no such endpoint
+	// (functions are chat-pipeline filters, not HTTP endpoints), so every Brain
+	// tab load produced 405 log noise. We keep memories = [] and show an honest
+	// empty state until per-folder mem0 tagging + a real query path land.
 	let memories: BrainMemoryRow[] = [];
-	let loading = true;
+	let loading = false;
 	let brainDailyUpdate = false;
 	let savingBrainDailyUpdate = false;
 	let creatingBrain = false;
@@ -42,16 +46,12 @@
 	};
 
 	const load = async () => {
-		loading = true;
-		try {
-			memories = await listFolderMemories(folder?.id ?? '');
-		} catch {
-			// listFolderMemories already fails open, but guard defensively
-			// in case a future refactor forgets to.
-			memories = [];
-		} finally {
-			loading = false;
-		}
+		// P8: no fetch. Wiring folder-scoped memory reads requires the mem0 filter
+		// to tag writes with folder_id AND a dedicated backend endpoint to query
+		// them; both land in a later wave. Keep the empty list and skip the
+		// 405-generating call.
+		memories = [];
+		loading = false;
 	};
 
 	const toggleBrainDailyUpdate = async () => {
@@ -135,7 +135,12 @@
 			>
 				<h2 class="text-lg font-medium text-gray-800 dark:text-white">Brain is live</h2>
 				<p class="mt-1 text-sm leading-relaxed text-gray-500 dark:text-gray-400">
-					New memories will start filling in as you chat in this project.
+					The knowledge collection is created and linked to this project.
+				</p>
+				<p class="mt-3 text-xs leading-relaxed text-gray-500 dark:text-gray-500">
+					Per-project memories are not surfaced here yet — the mem0 read path
+					lands in a later wave. Documents you add in Files are already searchable
+					by chats in this project.
 				</p>
 			</div>
 		</div>
