@@ -13,7 +13,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import dayjs from 'dayjs';
+	import { toast } from 'svelte-sonner';
 
+	import { setFolderDataExtensions } from '$lib/apis/folders/darkhorse';
 	import { listFolderMemories } from '$lib/apis/folders/darkhorse-p5';
 	import type { BrainMemoryRow } from '$lib/components/folders/contract';
 
@@ -22,6 +24,8 @@
 
 	let memories: BrainMemoryRow[] = [];
 	let loading = true;
+	let brainDailyUpdate = false;
+	let savingBrainDailyUpdate = false;
 
 	const formatDate = (value?: string): string => {
 		if (!value) return '';
@@ -46,7 +50,42 @@
 		}
 	};
 
+	const toggleBrainDailyUpdate = async () => {
+		if (savingBrainDailyUpdate) return;
+
+		const next = !brainDailyUpdate;
+		brainDailyUpdate = next;
+		savingBrainDailyUpdate = true;
+
+		try {
+			const updated = await setFolderDataExtensions(localStorage.token, folder, {
+				brain_daily_update: next
+			} as any);
+
+			if (!updated) throw new Error('Folder preference update returned no folder');
+			folder = updated;
+		} catch (e) {
+			console.error('BrainTab: failed to persist daily Brain preference', e);
+			brainDailyUpdate = !next;
+			toast.error('Could not save preference');
+		} finally {
+			savingBrainDailyUpdate = false;
+		}
+	};
+
+	const createBrain = () => {
+		// TODO(P5-followup): wire to real ingestion pipeline.
+		console.info('BrainTab: Create Brain requested', { folderId: folder?.id });
+		toast.info('Create Brain — coming soon');
+	};
+
 	onMount(() => {
+		try {
+			brainDailyUpdate = !!folder?.data?.brain_daily_update;
+		} catch (e) {
+			console.error('BrainTab: failed to hydrate daily Brain preference', e);
+		}
+
 		load();
 	});
 
@@ -61,10 +100,85 @@
 			Loading memories...
 		</div>
 	{:else if memories.length === 0}
-		<div class="flex flex-col items-center justify-center py-12 px-4 text-center">
-			<div class="text-sm text-gray-500 dark:text-gray-400 max-w-sm">
-				No memories tagged for this project yet. Send a chat inside this project and one will be
-				created.
+		<div
+			class="flex flex-1 flex-col items-center px-4 pt-[clamp(8rem,22vh,14rem)] pb-12 text-center"
+		>
+			<div class="flex w-full max-w-[720px] flex-col items-center">
+				<svg
+					xmlns="http://www.w3.org/2000/svg"
+					viewBox="0 0 40 40"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					class="mb-3 size-10 text-gray-700 dark:text-gray-200"
+					aria-hidden="true"
+				>
+					<circle cx="20" cy="20" r="15" />
+					<path d="M14 18c0-3 2.2-5 5-5 2 0 3.5 1 4.5 2.5" />
+					<path d="M26 22c0 3-2.2 5-5 5-2 0-3.5-1-4.5-2.5" />
+					<path d="M17 20c1.1-1.5 2.2-2.2 3.5-2.2 1.3 0 2.4.7 3.5 2.2" />
+					<path d="M20 13v14" />
+				</svg>
+
+				<h2 class="text-lg font-medium text-gray-800 dark:text-white">
+					Brain makes this project smarter
+				</h2>
+				<p class="mt-1 max-w-[640px] text-sm text-gray-500 dark:text-gray-400">
+					Organise activity from this project into a knowledge base that helps Computer work more
+					effectively.
+				</p>
+
+				<div
+					class="mt-4 w-full rounded-xl border border-gray-200 bg-white p-5 text-left dark:border-gray-800 dark:bg-gray-900"
+				>
+					<div class="flex flex-col gap-4 pb-5 sm:flex-row sm:items-center sm:justify-between">
+						<div class="min-w-0">
+							<div class="text-sm font-medium text-gray-800 dark:text-white">Update Brain daily</div>
+							<p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+								Creates Brain on the next daily run, then updates it daily when there are new Computer
+								sessions. Uses credits when it runs.
+							</p>
+						</div>
+						<button
+							type="button"
+							role="switch"
+							aria-checked={brainDailyUpdate}
+							aria-label="Update Brain daily"
+							disabled={savingBrainDailyUpdate}
+							on:click={toggleBrainDailyUpdate}
+							class="relative inline-flex h-5 w-8 shrink-0 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 dark:focus:ring-offset-gray-900 disabled:cursor-not-allowed disabled:opacity-50 {brainDailyUpdate
+								? 'bg-gray-800 dark:bg-gray-100'
+								: 'bg-gray-300 dark:bg-gray-700'}"
+						>
+							<span
+								class="pointer-events-none inline-block size-4 translate-y-0.5 rounded-full bg-white shadow-sm transition-transform {brainDailyUpdate
+									? 'translate-x-3.5 dark:bg-gray-900'
+									: 'translate-x-0.5'}"
+							></span>
+						</button>
+					</div>
+
+					<div class="border-t border-gray-200 pt-5 dark:border-gray-800">
+						<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+							<div class="min-w-0">
+								<div class="text-sm font-medium text-gray-800 dark:text-white">Create Brain now</div>
+								<p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+									Creates Brain immediately from current Computer sessions. Runs once and uses credits.
+								</p>
+							</div>
+							<button
+								type="button"
+								on:click={createBrain}
+								class="shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium text-white transition-colors hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 dark:focus:ring-offset-gray-900"
+								style="background: var(--dh-accent-strong);"
+							>
+								Create Brain
+							</button>
+						</div>
+					</div>
+				</div>
 			</div>
 		</div>
 	{:else}
