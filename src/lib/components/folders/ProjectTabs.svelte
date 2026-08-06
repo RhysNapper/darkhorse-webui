@@ -61,6 +61,7 @@
 	}
 
 	function selectTab(tab: ProjectTab) {
+		console.log('[DarkHorse] tab clicked:', tab);
 		if (tab === activeTab) return;
 		activeTab = tab;
 		try {
@@ -128,22 +129,25 @@
 			</div>
 		</div>
 
-		<!-- Sticky tab bar -->
+		<!-- Sticky tab bar (P4d: relative positioning + explicit z-index /
+		     pointer-events, in case a sibling was intercepting clicks) -->
 		<div
 			data-dh-tab-bar
-			class="sticky top-0 z-20 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-b border-gray-100 dark:border-gray-850"
+			class="sticky top-0 z-30 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-850"
+			style="pointer-events: auto;"
 		>
 			<div class="max-w-6xl mx-auto px-6 md:px-8">
-				<div class="flex items-center gap-1">
+				<div class="flex items-center gap-1" style="pointer-events: auto;">
 					{#each PROJECT_TABS as tab}
 						<button
 							type="button"
 							data-dh-tab={tab}
 							data-dh-active={activeTab === tab ? 'true' : 'false'}
-							class="px-4 py-3 text-sm font-medium transition-colors {activeTab === tab
+							style="pointer-events: auto; cursor: pointer;"
+							class="px-4 py-3 text-sm font-medium transition-colors relative z-10 {activeTab === tab
 								? 'text-gray-900 dark:text-white'
 								: 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}"
-							on:click={() => selectTab(tab)}
+							on:click|stopPropagation={() => selectTab(tab)}
 						>
 							{TAB_LABELS[tab]}
 						</button>

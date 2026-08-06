@@ -17,9 +17,9 @@
 	import { getSharedFolderChats } from '$lib/apis/folders';
 	import {
 		getFolderDataExtensions,
-		setFolderDataExtensions,
-		startFolderChat
+		setFolderDataExtensions
 	} from '$lib/apis/folders/darkhorse';
+	import { selectedFolder as selectedFolderStore } from '$lib/stores';
 	import { generateOverviewSummary } from '$lib/apis/folders/darkhorse-p5';
 	import { HOOK_SUMMARY_MARKER } from '$lib/components/folders/contract';
 
@@ -49,11 +49,6 @@
 
 	// --- Right rail state ---
 	let railCollapsed = false;
-
-	// --- Composer state ---
-	let composerText = '';
-	let composerSubmitting = false;
-	let composerTextarea: HTMLTextAreaElement | null = null;
 
 	$: ext = getFolderDataExtensions(folder);
 	$: railCollapsed = !!ext.right_rail_collapsed;
@@ -170,35 +165,6 @@
 			window.location.hash = '#settings';
 		} catch (e) {
 			console.error('OverviewTab: failed to switch to settings', e);
-		}
-	}
-
-	// --- Composer: create new chat in this folder ---
-	async function submitComposer() {
-		if (composerSubmitting) return;
-		const text = composerText.trim();
-		if (!text) return;
-		composerSubmitting = true;
-		try {
-			const chatId = await startFolderChat(localStorage.token, folder, text);
-			if (!chatId) {
-				toast.error('Could not start chat');
-				return;
-			}
-			composerText = '';
-			await goto(`/c/${chatId}`);
-		} catch (e) {
-			console.error('OverviewTab: composer submit failed', e);
-			toast.error('Could not start chat');
-		} finally {
-			composerSubmitting = false;
-		}
-	}
-
-	function onComposerKeydown(e: KeyboardEvent) {
-		if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-			e.preventDefault();
-			submitComposer();
 		}
 	}
 
@@ -343,35 +309,27 @@
 			</div>
 		{/if}
 
-		<!-- Composer (bottom of main column) -->
-		<div class="dh-composer mt-4">
-			<div
-				class="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-850 shadow-sm p-3 flex flex-col gap-2"
+		<!-- P4d: Open-chat CTA replaces the inline composer.
+		     Clicking navigates to the root chat page with this folder selected,
+		     which gives the user OWUI's full MessageInput (tools, model picker,
+		     attachments, web search). Chat.svelte creates the new chat with
+		     folder_id = selectedFolder.id, so the chat lands in this project. -->
+		<div class="dh-open-chat mt-2 flex justify-center">
+			<button
+				type="button"
+				class="px-5 py-3 rounded-full text-sm font-medium text-white shadow-sm hover:shadow-md transition-all"
+				style="background: linear-gradient(135deg, var(--dh-accent) 0%, var(--dh-accent-strong) 100%);"
+				on:click={() => {
+					try {
+						selectedFolderStore.set(folder);
+						goto('/');
+					} catch (e) {
+						console.error('OverviewTab: open chat failed', e);
+					}
+				}}
 			>
-				<textarea
-					bind:this={composerTextarea}
-					bind:value={composerText}
-					placeholder={`Start a new chat in ${folder?.name ?? 'this project'}…`}
-					rows="2"
-					disabled={composerSubmitting}
-					on:keydown={onComposerKeydown}
-					class="w-full resize-none bg-transparent text-sm focus:outline-none placeholder:opacity-50 disabled:opacity-50"
-				></textarea>
-				<div class="flex items-center justify-between gap-2">
-					<span class="text-xs opacity-40">
-						Enter to send · Shift+Enter for a new line · Model: cloud/gemini-flash
-					</span>
-					<button
-						type="button"
-						disabled={composerSubmitting || !composerText.trim()}
-						on:click={submitComposer}
-						class="px-3 py-1.5 text-sm rounded-lg text-white disabled:opacity-40 transition-colors"
-						style="background: var(--dh-accent-strong);"
-					>
-						{composerSubmitting ? 'Starting…' : 'Send'}
-					</button>
-				</div>
-			</div>
+				→ Start new chat in this project
+			</button>
 		</div>
 	</div>
 
