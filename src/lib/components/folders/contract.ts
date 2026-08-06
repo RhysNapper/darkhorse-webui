@@ -3,9 +3,11 @@
 // P4b (2026-08-06) added `right_rail_collapsed` — additive/optional, contract stable.
 // See PATCHES.md for context.
 
+// P4c: 'chat' dropped — chat now lives inline on the Overview tab (Perplexity parity).
+// Old ChatTab.svelte remains on disk (unreferenced) as a rollback breadcrumb.
 export type ProjectTab = 'overview' | 'files' | 'brain' | 'settings' | 'chat';
 
-export const PROJECT_TABS: ProjectTab[] = ['overview', 'files', 'brain', 'settings', 'chat'];
+export const PROJECT_TABS: ProjectTab[] = ['overview', 'files', 'brain', 'settings'];
 
 export const DEFAULT_TAB: ProjectTab = 'overview';
 

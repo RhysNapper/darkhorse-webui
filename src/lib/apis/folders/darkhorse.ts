@@ -99,3 +99,73 @@ export function setActiveTabHash(tab: ProjectTab): void {
 		console.error('setActiveTabHash failed', e);
 	}
 }
+
+/**
+ * P4c: start a new chat inside the given folder from an inline composer
+ * (Overview tab's launcher). Wraps OWUI's existing `createNewChat` API so
+ * we don't touch upstream chat code — we just create the chat row with a
+ * single user message and let the normal chat page take over.
+ *
+ * Returns the new chat id, or `null` on failure (caller is expected to
+ * toast an error and stay put).
+ */
+export async function startFolderChat(
+	token: string,
+	folder: { id: string; data?: any } | null,
+	prompt: string,
+	model?: string
+): Promise<string | null> {
+	try {
+		if (!folder?.id || !prompt?.trim()) return null;
+
+		// Lazy import so this helper stays cheap for callers that never use it.
+		const { createNewChat } = await import('$lib/apis/chats');
+
+		const chosenModel =
+			model?.trim() ||
+			folder?.data?.model_ids?.[0] ||
+			'cloud/gemini-flash';
+
+		const now = Math.floor(Date.now() / 1000);
+		const userMessageId = crypto.randomUUID();
+
+		const chat = {
+			title: prompt.slice(0, 60) || 'New chat',
+			models: [chosenModel],
+			messages: [
+				{
+					id: userMessageId,
+					parentId: null,
+					childrenIds: [],
+					role: 'user',
+					content: prompt,
+					timestamp: now,
+					models: [chosenModel]
+				}
+			],
+			history: {
+				messages: {
+					[userMessageId]: {
+						id: userMessageId,
+						parentId: null,
+						childrenIds: [],
+						role: 'user',
+						content: prompt,
+						timestamp: now,
+						models: [chosenModel]
+					}
+				},
+				currentId: userMessageId
+			},
+			params: {},
+			files: [],
+			timestamp: now * 1000
+		};
+
+		const created = await createNewChat(token, chat, folder.id).catch(() => null);
+		return created?.id ?? null;
+	} catch (e) {
+		console.error('startFolderChat failed', e);
+		return null;
+	}
+}

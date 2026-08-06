@@ -110,12 +110,30 @@ html.dark {
 .dh-overview-grid {
 	display: grid;
 	grid-template-columns: 1fr;
+	grid-template-areas: 'main' 'rail';
+}
+.dh-overview-main {
+	grid-area: main;
+}
+.dh-overview-rail {
+	grid-area: rail;
 }
 @media (min-width: 768px) {
 	.dh-overview-grid[data-dh-rail='open'] {
-		grid-template-columns: 1fr 20rem;
+		grid-template-columns: minmax(0, 1fr) 20rem;
+		grid-template-areas: 'main rail';
 	}
 	.dh-overview-grid[data-dh-rail='collapsed'] {
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-areas: 'main';
 	}
+}
+
+/* P4c: composer polish */
+.dh-composer textarea {
+	min-height: 3rem;
+	line-height: 1.4;
+}
+.dh-composer textarea:focus {
+	outline: none;
 }

@@ -1,10 +1,11 @@
 <!--
-  DarkHorse fork · Wave A (P4-core) + P4b polish
+  DarkHorse fork · P4c (Overview-first)
 
-  Overview tab: Perplexity-parity layout
-    - Left column: session filter tabs + session table
-    - Right rail (collapsible): Summary card + Instructions card
-    - Mobile (<md): rail collapses to stacked cards below the table
+  Perplexity-style Overview:
+    - Left column: session filter chips + search + session table
+    - Sticky composer at the bottom of the left column (new chat in this folder)
+    - Right rail (collapsible): Summary + Instructions cards
+    - Mobile (<md): rail stacks below main
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
@@ -14,7 +15,11 @@
 	import relativeTime from 'dayjs/plugin/relativeTime';
 
 	import { getSharedFolderChats } from '$lib/apis/folders';
-	import { getFolderDataExtensions, setFolderDataExtensions } from '$lib/apis/folders/darkhorse';
+	import {
+		getFolderDataExtensions,
+		setFolderDataExtensions,
+		startFolderChat
+	} from '$lib/apis/folders/darkhorse';
 	import { generateOverviewSummary } from '$lib/apis/folders/darkhorse-p5';
 	import { HOOK_SUMMARY_MARKER } from '$lib/components/folders/contract';
 
@@ -40,9 +45,15 @@
 
 	type SessionFilter = 'all' | 'yours' | 'archived';
 	let sessionFilter: SessionFilter = 'all';
+	let searchQuery = '';
 
 	// --- Right rail state ---
 	let railCollapsed = false;
+
+	// --- Composer state ---
+	let composerText = '';
+	let composerSubmitting = false;
+	let composerTextarea: HTMLTextAreaElement | null = null;
 
 	$: ext = getFolderDataExtensions(folder);
 	$: railCollapsed = !!ext.right_rail_collapsed;
@@ -50,17 +61,26 @@
 	// --- Summary state ---
 	let regeneratingSummary = false;
 
-	// Sanity assert kept for lint/import stability
 	console.assert(
 		HOOK_SUMMARY_MARKER === '<!-- P5-hook: summary -->',
 		'OverviewTab: HOOK_SUMMARY_MARKER drifted from contract.ts'
 	);
 
-	// --- Derived: filtered session list ---
+	// --- Derived: filtered + searched session list ---
 	$: filteredSessions = sessions.filter((s) => {
-		if (sessionFilter === 'archived') return !!s.archived;
-		if (sessionFilter === 'yours') return true; // all shared-folder chats are user-scoped already
-		return !s.archived;
+		const inFilter =
+			sessionFilter === 'archived'
+				? !!s.archived
+				: sessionFilter === 'yours'
+					? !s.archived
+					: !s.archived;
+		if (!inFilter) return false;
+		if (!searchQuery.trim()) return true;
+		const q = searchQuery.toLowerCase();
+		return (
+			s.title.toLowerCase().includes(q) ||
+			(s.tags ?? []).some((t) => t.toLowerCase().includes(q))
+		);
 	});
 
 	async function loadSessions() {
@@ -70,7 +90,6 @@
 			const res: any = await getSharedFolderChats(localStorage.token, folder.id, {}).catch(
 				() => null
 			);
-			// Response shape can be either a plain array or an object with `.chats`
 			const list: any[] = Array.isArray(res) ? res : res?.chats ?? [];
 			sessions = list.map((c: any) => ({
 				id: c.id,
@@ -80,7 +99,9 @@
 				archived: !!(c.archived ?? c.chat?.archived),
 				pinned: !!(c.pinned ?? c.chat?.pinned),
 				user_id: c.user_id,
-				tags: Array.isArray(c.tags) ? c.tags.map((t: any) => (typeof t === 'string' ? t : t?.name)) : []
+				tags: Array.isArray(c.tags)
+					? c.tags.map((t: any) => (typeof t === 'string' ? t : t?.name)).filter(Boolean)
+					: []
 			}));
 		} catch (e) {
 			console.error('OverviewTab: failed to load sessions', e);
@@ -101,7 +122,6 @@
 
 	function formatWhen(ts: number | undefined): string {
 		if (!ts) return '—';
-		// Timestamps in OWUI are seconds since epoch
 		const ms = ts > 1e12 ? ts : ts * 1000;
 		return dayjs(ms).fromNow();
 	}
@@ -142,7 +162,6 @@
 			if (updated) folder = updated;
 		} catch (e) {
 			console.error('OverviewTab: failed to persist rail state', e);
-			// non-fatal — local toggle still holds until reload
 		}
 	}
 
@@ -151,6 +170,35 @@
 			window.location.hash = '#settings';
 		} catch (e) {
 			console.error('OverviewTab: failed to switch to settings', e);
+		}
+	}
+
+	// --- Composer: create new chat in this folder ---
+	async function submitComposer() {
+		if (composerSubmitting) return;
+		const text = composerText.trim();
+		if (!text) return;
+		composerSubmitting = true;
+		try {
+			const chatId = await startFolderChat(localStorage.token, folder, text);
+			if (!chatId) {
+				toast.error('Could not start chat');
+				return;
+			}
+			composerText = '';
+			await goto(`/c/${chatId}`);
+		} catch (e) {
+			console.error('OverviewTab: composer submit failed', e);
+			toast.error('Could not start chat');
+		} finally {
+			composerSubmitting = false;
+		}
+	}
+
+	function onComposerKeydown(e: KeyboardEvent) {
+		if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+			e.preventDefault();
+			submitComposer();
 		}
 	}
 
@@ -163,10 +211,10 @@
 	class="dh-overview-grid max-w-6xl mx-auto px-6 md:px-8 py-6 gap-8"
 	data-dh-rail={railCollapsed ? 'collapsed' : 'open'}
 >
-	<!-- Main column: session table -->
-	<div class="min-w-0 flex flex-col gap-4">
-		<!-- Session filter tabs -->
-		<div class="flex items-center gap-2">
+	<!-- Main column -->
+	<div class="dh-overview-main min-w-0 flex flex-col gap-4">
+		<!-- Session filter chips + search -->
+		<div class="flex items-center gap-2 flex-wrap">
 			<button
 				type="button"
 				class="px-3 py-1.5 text-sm rounded-full border transition-colors {sessionFilter === 'all'
@@ -196,16 +244,40 @@
 			>
 				Archived
 			</button>
-			{#if railCollapsed}
-				<button
-					type="button"
-					class="ml-auto px-3 py-1.5 text-xs rounded-md text-gray-500 hover:text-gray-800 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-850"
-					on:click={toggleRail}
-					title="Show details rail"
-				>
-					Show details
-				</button>
-			{/if}
+
+			<div class="ml-auto flex items-center gap-2">
+				<div class="relative">
+					<input
+						type="text"
+						placeholder="Search sessions…"
+						bind:value={searchQuery}
+						class="pl-8 pr-3 py-1.5 text-sm rounded-lg border border-transparent bg-gray-50 dark:bg-gray-850 hover:border-gray-200 dark:hover:border-gray-800 focus:border-gray-300 dark:focus:border-gray-700 focus:outline-none w-48"
+					/>
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						class="w-4 h-4 absolute left-2 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none"
+					>
+						<circle cx="11" cy="11" r="7" />
+						<path d="M21 21l-4.35-4.35" />
+					</svg>
+				</div>
+				{#if railCollapsed}
+					<button
+						type="button"
+						class="px-3 py-1.5 text-xs rounded-md text-gray-500 hover:text-gray-800 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-850"
+						on:click={toggleRail}
+						title="Show details rail"
+					>
+						Show details
+					</button>
+				{/if}
+			</div>
 		</div>
 
 		<!-- Session table -->
@@ -219,8 +291,10 @@
 			<div class="py-12 text-sm opacity-60 text-center">
 				{#if sessionFilter === 'archived'}
 					No archived sessions.
+				{:else if searchQuery.trim()}
+					No sessions match "{searchQuery}".
 				{:else}
-					No sessions yet. Start a new chat while this project is selected.
+					No sessions yet. Start one below.
 				{/if}
 			</div>
 		{:else}
@@ -268,11 +342,42 @@
 				{/each}
 			</div>
 		{/if}
+
+		<!-- Composer (bottom of main column) -->
+		<div class="dh-composer mt-4">
+			<div
+				class="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-850 shadow-sm p-3 flex flex-col gap-2"
+			>
+				<textarea
+					bind:this={composerTextarea}
+					bind:value={composerText}
+					placeholder={`Start a new chat in ${folder?.name ?? 'this project'}…`}
+					rows="2"
+					disabled={composerSubmitting}
+					on:keydown={onComposerKeydown}
+					class="w-full resize-none bg-transparent text-sm focus:outline-none placeholder:opacity-50 disabled:opacity-50"
+				></textarea>
+				<div class="flex items-center justify-between gap-2">
+					<span class="text-xs opacity-40">
+						Enter to send · Shift+Enter for a new line · Model: cloud/gemini-flash
+					</span>
+					<button
+						type="button"
+						disabled={composerSubmitting || !composerText.trim()}
+						on:click={submitComposer}
+						class="px-3 py-1.5 text-sm rounded-lg text-white disabled:opacity-40 transition-colors"
+						style="background: var(--dh-accent-strong);"
+					>
+						{composerSubmitting ? 'Starting…' : 'Send'}
+					</button>
+				</div>
+			</div>
+		</div>
 	</div>
 
 	<!-- Right rail: Summary + Instructions -->
 	{#if !railCollapsed}
-		<aside class="min-w-0 flex flex-col gap-6">
+		<aside class="dh-overview-rail min-w-0 flex flex-col gap-6">
 			<div class="flex items-center justify-end">
 				<button
 					type="button"

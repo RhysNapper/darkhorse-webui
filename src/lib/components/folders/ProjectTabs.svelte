@@ -1,10 +1,12 @@
 <!--
-  DarkHorse fork · Wave A (P4-core) + P4b polish
+  DarkHorse fork · Wave A (P4-core) + P4b + P4c
 
-  Project (folder) page shell. Layout:
-    - Project header (icon + name + description, top of page)
-    - Sticky tab bar directly under the header
-    - Content area below tab bar (max-width container, gutter, breathing room)
+  Project (folder) page shell.
+    - Hero header: icon + name + description
+    - Sticky tab bar (Overview / Files / Brain / Settings)
+    - Content: whichever tab is active, eager-imported (no dynamic import
+      timing issues; keeps Settings from hanging on "Loading…" if a chunk
+      fails to load).
 
   Active tab is derived from `location.hash` (source of truth), updated via
   `history.replaceState` on click so switching tabs never triggers a
@@ -25,19 +27,18 @@
 		getFolderDataExtensions
 	} from '$lib/apis/folders/darkhorse';
 
+	// P4c: eager imports (no dynamic import()). Bundle size delta is
+	// negligible since all four tabs are always in the folder chunk anyway.
+	import OverviewTab from '$lib/components/folders/tabs/OverviewTab.svelte';
+	import FilesTab from '$lib/components/folders/tabs/FilesTab.svelte';
+	import BrainTab from '$lib/components/folders/tabs/BrainTab.svelte';
+	import SettingsTab from '$lib/components/folders/tabs/SettingsTab.svelte';
+
 	export let folder: any;
 
 	let activeTab: ProjectTab = DEFAULT_TAB;
 
-	// Dynamically-loaded tab component + a per-tab load error flag so we can
-	// fail open (render a placeholder) instead of crashing the page if a
-	// dynamic import ever fails (e.g. a chunk fails to load offline).
-	let TabComponent: any = null;
-	let loadError = false;
-	let loadingTab: ProjectTab | null = null;
-
-	// Confirms the marker text matches the contract constant verbatim; also
-	// keeps the import "used" for lint/type-check purposes.
+	// Sanity assert for the P5-hook marker (keeps import lint-active).
 	console.assert(
 		HOOK_BRAIN_TAB_MARKER === '<!-- P5-hook: brain-tab -->',
 		'ProjectTabs: HOOK_BRAIN_TAB_MARKER drifted from contract.ts'
@@ -48,13 +49,15 @@
 		files: 'Files',
 		brain: 'Brain',
 		settings: 'Settings',
-		chat: 'Chat'
+		chat: 'Chat' // unused after P4c but kept for type completeness
 	};
 
 	$: ext = getFolderDataExtensions(folder);
 
 	function readHash() {
-		activeTab = getActiveTabFromHash(typeof window !== 'undefined' ? window.location.hash : '');
+		const t = getActiveTabFromHash(typeof window !== 'undefined' ? window.location.hash : '');
+		// Post-P4c: if a stale #chat hash lingers, coerce back to overview.
+		activeTab = (PROJECT_TABS as string[]).includes(t) ? t : DEFAULT_TAB;
 	}
 
 	function selectTab(tab: ProjectTab) {
@@ -71,50 +74,6 @@
 		readHash();
 	}
 
-	async function loadTab(tab: ProjectTab) {
-		loadingTab = tab;
-		loadError = false;
-		TabComponent = null;
-
-		try {
-			let mod;
-			switch (tab) {
-				case 'overview':
-					mod = await import('$lib/components/folders/tabs/OverviewTab.svelte');
-					break;
-				case 'files':
-					mod = await import('$lib/components/folders/tabs/FilesTab.svelte');
-					break;
-				case 'settings':
-					mod = await import('$lib/components/folders/tabs/SettingsTab.svelte');
-					break;
-				case 'chat':
-					mod = await import('$lib/components/folders/tabs/ChatTab.svelte');
-					break;
-				case 'brain':
-					// P5-hook: brain-tab — integrated (Wave B: BrainTab.svelte)
-					mod = await import('$lib/components/folders/tabs/BrainTab.svelte');
-					break;
-				default:
-					mod = await import('$lib/components/folders/tabs/OverviewTab.svelte');
-			}
-
-			if (loadingTab !== tab) return; // stale load, a newer tab switch won
-
-			TabComponent = mod?.default ?? null;
-		} catch (e) {
-			console.error(`ProjectTabs: failed to load tab "${tab}"`, e);
-			if (loadingTab === tab) {
-				loadError = true;
-				TabComponent = null;
-			}
-		}
-	}
-
-	$: if (activeTab) {
-		loadTab(activeTab);
-	}
-
 	onMount(() => {
 		readHash();
 		window.addEventListener('hashchange', onHashChange);
@@ -128,13 +87,10 @@
 </script>
 
 <div data-dh-project-page class="w-full h-full flex flex-col overflow-hidden">
-	<!-- Scrollable region: header + tab bar + tab content all scroll together
-	     inside this container; tab bar becomes sticky on scroll. -->
 	<div class="flex-1 overflow-auto">
 		<!-- Project header -->
 		<div data-dh-project-header class="max-w-6xl mx-auto px-6 md:px-8 pt-8 pb-4">
 			<div class="flex items-start gap-4">
-				<!-- Project icon (purple gradient tile) -->
 				<div
 					class="shrink-0 w-14 h-14 rounded-2xl flex items-center justify-center"
 					style="background: linear-gradient(135deg, var(--dh-accent) 0%, var(--dh-accent-strong) 100%);"
@@ -166,13 +122,13 @@
 							{ext.description}
 						</p>
 					{:else}
-						<p class="mt-1 text-sm opacity-40">No description yet — add one in Settings.</p>
+						<p class="mt-1 text-sm opacity-40 italic">No description — add one in Settings.</p>
 					{/if}
 				</div>
 			</div>
 		</div>
 
-		<!-- Sticky tab bar (below header, above content) -->
+		<!-- Sticky tab bar -->
 		<div
 			data-dh-tab-bar
 			class="sticky top-0 z-20 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-b border-gray-100 dark:border-gray-850"
@@ -196,17 +152,25 @@
 			</div>
 		</div>
 
-		<!-- Tab content -->
+		<!-- Tab content (eager imports; no loading placeholder) -->
 		<div data-dh-tab-content>
-			<!-- P5-hook: brain-tab — integrated (Wave B: BrainTab.svelte loaded above) -->
-			{#if loadError}
-				<div class="max-w-6xl mx-auto px-6 md:px-8 py-8 opacity-60">
-					Couldn't load this tab. Try switching tabs or reloading the page.
-				</div>
-			{:else if TabComponent}
-				<svelte:component this={TabComponent} {folder} />
+			<!-- P5-hook: brain-tab — integrated (Wave B: BrainTab.svelte) -->
+			{#if activeTab === 'overview'}
+				<OverviewTab {folder} />
+			{:else if activeTab === 'files'}
+				<FilesTab {folder} />
+			{:else if activeTab === 'brain'}
+				<BrainTab {folder} />
+			{:else if activeTab === 'settings'}
+				<SettingsTab {folder} />
 			{:else}
-				<div class="max-w-6xl mx-auto px-6 md:px-8 py-8 opacity-60">Loading…</div>
+				<div class="max-w-6xl mx-auto px-6 md:px-8 py-8 opacity-60">
+					Unknown tab. <button
+						type="button"
+						class="underline"
+						on:click={() => selectTab('overview')}>Go to Overview</button
+					>
+				</div>
 			{/if}
 		</div>
 	</div>
