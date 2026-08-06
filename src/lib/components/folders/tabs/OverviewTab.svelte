@@ -112,7 +112,17 @@
 	}
 
 	$: ext = getFolderDataExtensions(folder);
-	$: railCollapsed = !!ext.right_rail_collapsed;
+	// P5a-hotfix: hydrate railCollapsed ONCE from folder.data — not reactively.
+	// The old `$: railCollapsed = !!ext.right_rail_collapsed` reran on every folder
+	// reassignment (including the one caused by toggleRail's own save), which
+	// reverted the local click. OWUI upstream also occasionally strips unknown
+	// data.* keys on PUT, so the server value could flip back to `undefined`
+	// immediately after collapse. Now: mount-time hydration only; toggleRail owns writes.
+	let railHydrated = false;
+	$: if (!railHydrated && ext) {
+		railCollapsed = !!ext.right_rail_collapsed;
+		railHydrated = true;
+	}
 
 	// --- Summary state ---
 	let regeneratingSummary = false;
@@ -258,7 +268,7 @@
 </script>
 
 <div
-	class="dh-overview-grid max-w-6xl mx-auto px-6 md:px-8 py-6 gap-8"
+	class="dh-overview-grid max-w-6xl mx-auto px-6 md:px-8 py-6"
 	data-dh-rail={railCollapsed ? 'collapsed' : 'open'}
 >
 	<!-- Main column -->
@@ -398,7 +408,10 @@
 		     `/?q={prompt}` — OWUI's Chat landing auto-submits `q` (submit
 		     defaults to true), giving the full MessageInput experience (tools,
 		     model picker, attachments) with the chat scoped to this folder. -->
-		<div class="dh-composer sticky bottom-0 pt-2 pb-4 -mb-6">
+		<!-- P5a-hotfix: `mt-6` gives the composer breathing room from the session
+		     table above; the ancestor `.dh-overview-grid` grid gap already keeps
+		     it clear of the right rail. -->
+		<div class="dh-composer sticky bottom-0 pt-2 pb-4 -mb-6 mt-6">
 			<div
 				class="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-lg p-3 flex flex-col gap-2"
 			>
@@ -536,3 +549,39 @@
 		</aside>
 	{/if}
 </div>
+
+<style>
+	/* P5a-hotfix: two-column grid for the Overview tab.
+	   Previously .dh-overview-grid/.dh-overview-main/.dh-overview-rail were
+	   pure class names with no CSS rules — the rail rendered BELOW main as
+	   a normal block, right beneath the sticky composer, which is why
+	   "Hide details" ended up crowding Send.
+
+	   Rules:
+	   - Open state: main 1fr, rail 320px, 2rem gap.
+	   - Collapsed state: single column (main only).
+	   - Narrow viewports (≤ 900px): stack vertically. */
+	.dh-overview-grid {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 320px;
+		gap: 2rem;
+		align-items: start;
+	}
+	.dh-overview-grid[data-dh-rail='collapsed'] {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.dh-overview-rail {
+		position: sticky;
+		top: 1rem;
+		align-self: start;
+	}
+	@media (max-width: 900px) {
+		.dh-overview-grid,
+		.dh-overview-grid[data-dh-rail='collapsed'] {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.dh-overview-rail {
+			position: static;
+		}
+	}
+</style>
