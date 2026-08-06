@@ -36,6 +36,7 @@
 	let totalFiles = 0;
 	let currentPage = 1;
 	let loadingMore = false;
+	let collectionName = '';
 	let fileInput: HTMLInputElement;
 	let treeExpanded = true;
 	let draggingFiles = false;
@@ -112,7 +113,10 @@
 		files = [];
 		totalFiles = 0;
 		currentPage = 1;
+		collectionName = '';
 	}
+
+	$: displayCollectionName = collectionName || folder?.name || 'Files';
 
 	async function loadFiles(knowledgeId = ext.knowledge_id, page = 1, append = false) {
 		const loadingMorePage = append && page > 1;
@@ -136,7 +140,8 @@
 			// Retain this call solely to distinguish a deleted collection from a
 			// list-read failure, then use the canonical paginated files endpoint.
 			if (!loadingMorePage) {
-				await getKnowledgeById(localStorage.token, knowledgeId);
+				const detail = await getKnowledgeById(localStorage.token, knowledgeId);
+				collectionName = detail?.name ?? '';
 			}
 
 			const response = await searchKnowledgeFilesById(
@@ -431,7 +436,7 @@
 				>
 					<ChevronDown className="size-3.5 shrink-0 -rotate-90 text-gray-500 dark:text-gray-400" />
 					<Folder className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
-					<span class="truncate" title={`collection_${ext.knowledge_id}`}>collection_{ext.knowledge_id}</span>
+					<span class="truncate" title={displayCollectionName}>{displayCollectionName}</span>
 				</button>
 			{/if}
 		</aside>
@@ -497,19 +502,6 @@
 						No files yet — upload a document to create this project's collection.
 					</div>
 				{:else}
-					<button
-						type="button"
-						class={`flex min-h-11 w-full items-center gap-2 border-b border-gray-100 px-2 py-2 text-left text-sm transition-colors dark:border-gray-850 ${
-							selectedCollectionId === ext.knowledge_id
-								? 'bg-gray-100 font-medium text-gray-800 dark:bg-gray-900 dark:text-gray-100'
-								: 'font-normal text-gray-800 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-900'
-						}`}
-						title={`collection_${ext.knowledge_id}`}
-						on:click={() => (selectedCollectionId = ext.knowledge_id)}
-					>
-						<Folder className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
-						<span class="truncate">collection_{ext.knowledge_id}</span>
-					</button>
 
 					{#if files.length === 0}
 						<div class="py-5 text-sm opacity-60">No files in this project yet.</div>
