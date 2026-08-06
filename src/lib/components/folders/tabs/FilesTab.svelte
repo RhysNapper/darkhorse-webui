@@ -1,15 +1,20 @@
 <!--
-  DarkHorse fork · Wave A (P4-core)
+  DarkHorse fork · P5c
 
-  Files tab: read-only listing of the knowledge collection linked to this
-  project via `folder.data.knowledge_id`. If no collection is linked yet,
-  shows an empty state. Fails open on any fetch error.
+  Files tab: visual knowledge-collection tree plus a project-scoped file list.
+  Uploads create and persist a collection on first use, while every backend
+  operation remains contained so a failed request never breaks the tab.
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { toast } from 'svelte-sonner';
 
-	import { getKnowledgeById } from '$lib/apis/knowledge';
-	import { getFolderDataExtensions } from '$lib/apis/folders/darkhorse';
+	import { uploadFile } from '$lib/apis/files';
+	import { addFileToKnowledgeById, createNewKnowledge, getKnowledgeById } from '$lib/apis/knowledge';
+	import { getFolderDataExtensions, setFolderDataExtensions } from '$lib/apis/folders/darkhorse';
+	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
+	import Document from '$lib/components/icons/Document.svelte';
+	import Folder from '$lib/components/icons/Folder.svelte';
 
 	export let folder: any;
 
@@ -18,6 +23,12 @@
 	let loading = true;
 	let loadError = false;
 	let files: any[] = [];
+	let fileInput: HTMLInputElement;
+	let treeExpanded = true;
+	let draggingFiles = false;
+	let dragDepth = 0;
+	let uploading = false;
+	let collectionCreationAttempted = false;
 
 	function formatSize(bytes: number | undefined): string {
 		if (bytes === undefined || bytes === null || Number.isNaN(bytes)) return '—';
@@ -42,16 +53,21 @@
 		}
 	}
 
-	async function loadFiles() {
+	function fileName(file: any): string {
+		return file?.meta?.name ?? file?.filename ?? file?.id ?? 'Untitled';
+	}
+
+	function fileModifiedTitle(file: any): string {
+		return `Modified: ${formatDate(file?.updated_at ?? file?.meta?.updated_at ?? file?.created_at)}`;
+	}
+
+	async function loadFiles(knowledgeId = ext.knowledge_id) {
 		loading = true;
 		loadError = false;
 		files = [];
 
 		try {
-			const knowledgeId = ext.knowledge_id;
-			if (!knowledgeId) {
-				return;
-			}
+			if (!knowledgeId) return;
 
 			const knowledge = await getKnowledgeById(localStorage.token, knowledgeId);
 			files = knowledge?.files ?? [];
@@ -64,44 +80,217 @@
 		}
 	}
 
+	async function ensureKnowledgeCollection(): Promise<string | null> {
+		if (ext.knowledge_id) return ext.knowledge_id;
+		if (collectionCreationAttempted) return null;
+
+		collectionCreationAttempted = true;
+
+		try {
+			const token = localStorage.token;
+			const knowledge = await createNewKnowledge(
+				token,
+				folder?.name ?? 'Untitled project',
+				'Auto-created by Files tab',
+				[]
+			);
+			const knowledgeId = knowledge?.id;
+			if (!knowledgeId) throw new Error('Collection creation returned no ID');
+
+			const persistedFolder = await setFolderDataExtensions(token, folder, { knowledge_id: knowledgeId });
+			if (!persistedFolder) throw new Error('Could not save the collection link');
+
+			// Keep this tab reactive immediately, even when its parent retains the prior folder object.
+			folder = {
+				...folder,
+				data: {
+					...(folder?.data ?? {}),
+					knowledge_id: knowledgeId
+				}
+			};
+
+			return knowledgeId;
+		} catch (e) {
+			console.error('FilesTab: failed to create knowledge collection', e);
+			toast.error('Could not create a knowledge collection');
+			return null;
+		}
+	}
+
+	async function uploadSelectedFiles(selectedFiles: File[]) {
+		if (uploading || selectedFiles.length === 0) return;
+
+		uploading = true;
+		try {
+			const knowledgeId = await ensureKnowledgeCollection();
+			if (!knowledgeId) return;
+
+			for (const file of selectedFiles) {
+				try {
+					const uploadedFile = await uploadFile(localStorage.token, file);
+					const fileId = uploadedFile?.id;
+					if (!fileId || uploadedFile?.error) throw new Error('Upload returned no usable file ID');
+
+					const linkedFile = await addFileToKnowledgeById(localStorage.token, knowledgeId, fileId);
+					if (!linkedFile) throw new Error('Could not add file to knowledge collection');
+
+					toast.success(`Uploaded ${file.name}`);
+				} catch (e) {
+					console.error(`FilesTab: failed to upload ${file.name}`, e);
+					toast.error(`Could not upload ${file.name}`);
+				}
+			}
+		} catch (e) {
+			// This defensive guard keeps unexpected client errors fail-open as well.
+			console.error('FilesTab: unexpected upload error', e);
+		} finally {
+			uploading = false;
+			await loadFiles();
+		}
+	}
+
+	function openFilePicker() {
+		if (!uploading) fileInput?.click();
+	}
+
+	function handleFileInput() {
+		const selectedFiles = fileInput?.files ? Array.from(fileInput.files) : [];
+		if (fileInput) fileInput.value = '';
+		uploadSelectedFiles(selectedFiles);
+	}
+
+	function handleDragEnter(event: DragEvent) {
+		event.preventDefault();
+		if (!event.dataTransfer?.types.includes('Files')) return;
+		dragDepth += 1;
+		draggingFiles = true;
+	}
+
+	function handleDragOver(event: DragEvent) {
+		event.preventDefault();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+	}
+
+	function handleDragLeave(event: DragEvent) {
+		event.preventDefault();
+		dragDepth = Math.max(0, dragDepth - 1);
+		if (dragDepth === 0) draggingFiles = false;
+	}
+
+	function handleDrop(event: DragEvent) {
+		event.preventDefault();
+		dragDepth = 0;
+		draggingFiles = false;
+		uploadSelectedFiles(event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : []);
+	}
+
 	onMount(() => {
 		loadFiles();
 	});
 </script>
 
-<div class="max-w-3xl mx-auto px-6 py-8">
-	{#if loading}
-		<div class="opacity-60 text-sm">Loading files…</div>
-	{:else if loadError}
-		<div class="opacity-60 text-sm">
-			Couldn't load files for this project. Please try again later.
-		</div>
-	{:else if !ext.knowledge_id}
-		<div class="opacity-60 text-sm">
-			This project is not yet linked to a knowledge collection.
-		</div>
-	{:else if files.length === 0}
-		<div class="opacity-60 text-sm">This knowledge collection has no files yet.</div>
-	{:else}
-		<table class="w-full text-sm">
-			<thead>
-				<tr class="text-left text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-850">
-					<th class="py-2 pr-4 font-medium">Filename</th>
-					<th class="py-2 pr-4 font-medium">Size</th>
-					<th class="py-2 pr-4 font-medium">Modified</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each files as file}
-					<tr class="border-b border-gray-50 dark:border-gray-900">
-						<td class="py-2 pr-4">{file?.meta?.name ?? file?.filename ?? file?.id ?? 'Untitled'}</td>
-						<td class="py-2 pr-4">{formatSize(file?.meta?.size ?? file?.size)}</td>
-						<td class="py-2 pr-4"
-							>{formatDate(file?.updated_at ?? file?.meta?.updated_at ?? file?.created_at)}</td
-						>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	{/if}
+<div class="max-w-6xl mx-auto px-6 py-8">
+	<div class="grid grid-cols-[260px_minmax(0,1fr)] gap-8 max-[900px]:grid-cols-1">
+		<aside class="max-[900px]:hidden" aria-label="File collection tree">
+			<button
+				type="button"
+				class="flex w-full items-center gap-1.5 rounded-lg px-2 py-2 text-left text-sm font-medium text-gray-800 hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-900"
+				aria-expanded={treeExpanded}
+				on:click={() => (treeExpanded = !treeExpanded)}
+			>
+				<ChevronDown
+					className={`size-3.5 shrink-0 text-gray-500 transition-transform dark:text-gray-400 ${treeExpanded ? '' : '-rotate-90'}`}
+				/>
+				<Folder className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
+				<span>Files</span>
+			</button>
+
+			{#if treeExpanded && ext.knowledge_id}
+				<div class="ml-4 mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-gray-600 dark:text-gray-300">
+					<ChevronDown className="size-3.5 shrink-0 -rotate-90 text-gray-500 dark:text-gray-400" />
+					<Folder className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
+					<span class="truncate" title={`collection_${ext.knowledge_id}`}>collection_{ext.knowledge_id}</span>
+				</div>
+			{/if}
+		</aside>
+
+		<main
+			class="relative min-w-0"
+			on:dragenter={handleDragEnter}
+			on:dragover={handleDragOver}
+			on:dragleave={handleDragLeave}
+			on:drop={handleDrop}
+		>
+			<input bind:this={fileInput} type="file" multiple hidden on:change={handleFileInput} />
+
+			<div class="mb-5 flex items-start justify-between gap-4">
+				<div>
+					<h2 class="text-lg font-medium text-gray-900 dark:text-white">Files</h2>
+					<p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+						{files.length} item{files.length === 1 ? '' : 's'}
+					</p>
+				</div>
+				<div class="flex shrink-0 items-center gap-3">
+					{#if uploading}
+						<span class="text-xs text-gray-500 dark:text-gray-400">Uploading…</span>
+					{/if}
+					<button
+						type="button"
+						class="rounded-lg bg-gray-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
+						disabled={uploading}
+						on:click={openFilePicker}
+					>
+						+ New
+					</button>
+				</div>
+			</div>
+
+			<div class="border-t border-gray-100 dark:border-gray-850">
+				{#if loading}
+					<div class="py-5 text-sm opacity-60">Loading files…</div>
+				{:else if loadError}
+					<div class="py-5 text-sm opacity-60">
+						Couldn't load files for this project. Please try again later.
+					</div>
+				{:else if !ext.knowledge_id}
+					<div class="py-5 text-sm opacity-60">
+						This project is not yet linked to a knowledge collection.
+					</div>
+				{:else}
+					<div
+						class="flex min-h-11 items-center gap-2 border-b border-gray-100 py-2 text-sm text-gray-800 dark:border-gray-850 dark:text-gray-100"
+						title={`collection_${ext.knowledge_id}`}
+					>
+						<Folder className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
+						<span class="truncate">collection_{ext.knowledge_id}</span>
+					</div>
+
+					{#if files.length === 0}
+						<div class="py-5 text-sm opacity-60">This knowledge collection has no files yet.</div>
+					{:else}
+						{#each files as file}
+							<div
+								class="flex min-h-11 items-center gap-2 border-b border-gray-100 py-2 text-sm dark:border-gray-850"
+								title={fileModifiedTitle(file)}
+							>
+								<Document className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
+								<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-100">{fileName(file)}</span>
+								<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+									{formatSize(file?.meta?.size ?? file?.size)}
+								</span>
+							</div>
+						{/each}
+					{/if}
+				{/if}
+			</div>
+
+			{#if draggingFiles}
+				<div
+					class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-gray-400 bg-white/90 text-sm font-medium text-gray-700 dark:border-gray-500 dark:bg-gray-950/90 dark:text-gray-200"
+				>
+					Drop files to upload
+				</div>
+			{/if}
+		</main>
+	</div>
 </div>
