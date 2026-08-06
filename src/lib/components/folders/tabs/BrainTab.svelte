@@ -8,6 +8,8 @@
   "no memories yet" and "couldn't load memories" cases.
 
   Props: { folder: Folder }
+
+  P6c: Creating a Brain now creates and persists a project knowledge collection.
 -->
 <!-- P5-hook: brain-tab -->
 <script lang="ts">
@@ -17,6 +19,7 @@
 
 	import { setFolderDataExtensions } from '$lib/apis/folders/darkhorse';
 	import { listFolderMemories } from '$lib/apis/folders/darkhorse-p5';
+	import { createNewKnowledge } from '$lib/apis/knowledge';
 	import type { BrainMemoryRow } from '$lib/components/folders/contract';
 
 	// Minimal shape — this wave only needs `id` off the folder object.
@@ -26,6 +29,7 @@
 	let loading = true;
 	let brainDailyUpdate = false;
 	let savingBrainDailyUpdate = false;
+	let creatingBrain = false;
 
 	const formatDate = (value?: string): string => {
 		if (!value) return '';
@@ -73,10 +77,33 @@
 		}
 	};
 
-	const createBrain = () => {
-		// TODO(P5-followup): wire to real ingestion pipeline.
-		console.info('BrainTab: Create Brain requested', { folderId: folder?.id });
-		toast.info('Create Brain — coming soon');
+	const createBrain = async () => {
+		if (creatingBrain || folder?.data?.brain_collection_id) return;
+
+		creatingBrain = true;
+		try {
+			const token = localStorage.token;
+			const knowledge = await createNewKnowledge(
+				token,
+				folder.name + ' Brain',
+				'Auto-created Brain collection for project memories',
+				[]
+			);
+			if (!knowledge?.id) throw new Error('Brain collection creation returned no ID');
+
+			const updated = await setFolderDataExtensions(token, folder, {
+				brain_collection_id: knowledge.id
+			} as any);
+			if (!updated) throw new Error('Could not save the Brain collection link');
+
+			folder = updated ?? folder;
+			toast.success('Brain is live for this project');
+		} catch (e) {
+			console.error('BrainTab: failed to create Brain', e);
+			toast.error('Could not create Brain');
+		} finally {
+			creatingBrain = false;
+		}
 	};
 
 	onMount(() => {
@@ -98,6 +125,19 @@
 	{#if loading}
 		<div class="flex items-center justify-center py-12 text-sm text-gray-500 dark:text-gray-400">
 			Loading memories...
+		</div>
+	{:else if memories.length === 0 && folder?.data?.brain_collection_id}
+		<div
+			class="flex flex-1 flex-col items-center px-4 pt-[clamp(8rem,22vh,14rem)] pb-12 text-center"
+		>
+			<div
+				class="w-full max-w-[520px] rounded-xl border border-gray-200 bg-white p-5 text-left dark:border-gray-800 dark:bg-gray-900"
+			>
+				<h2 class="text-lg font-medium text-gray-800 dark:text-white">Brain is live</h2>
+				<p class="mt-1 text-sm leading-relaxed text-gray-500 dark:text-gray-400">
+					New memories will start filling in as you chat in this project.
+				</p>
+			</div>
 		</div>
 	{:else if memories.length === 0}
 		<div
@@ -171,10 +211,11 @@
 							<button
 								type="button"
 								on:click={createBrain}
-								class="shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium text-white transition-colors hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 dark:focus:ring-offset-gray-900"
+								disabled={creatingBrain}
+								class="shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium text-white transition-colors hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-gray-900"
 								style="background: var(--dh-accent-strong);"
 							>
-								Create Brain
+								{creatingBrain ? 'Creating Brain…' : 'Create Brain'}
 							</button>
 						</div>
 					</div>
