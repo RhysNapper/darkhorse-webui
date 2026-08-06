@@ -19,7 +19,7 @@
 		getFolderDataExtensions,
 		setFolderDataExtensions
 	} from '$lib/apis/folders/darkhorse';
-	import { models, selectedFolder as selectedFolderStore } from '$lib/stores';
+	import { config, models, settings, selectedFolder as selectedFolderStore } from '$lib/stores';
 	import { generateOverviewSummary } from '$lib/apis/folders/darkhorse-p5';
 	import { HOOK_SUMMARY_MARKER } from '$lib/components/folders/contract';
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
@@ -60,11 +60,30 @@
 	$: availableModels = Array.isArray($models) ? $models.filter((model) => model?.id) : [];
 	$: selectedModel = availableModels.find((model) => model.id === selectedModelId);
 	$: modelLabel = selectedModel?.name ?? selectedModel?.id ?? 'Default model';
+
+	// P5a-hotfix2: resolve the master default the same way OWUI's own chat entry
+	// points do (see Chat.svelte / NoteEditor.svelte / Completions.svelte):
+	//   user override   -> $settings.models[0]
+	//   admin default   -> $config.default_models.split(',')[0]
+	//   final fallback  -> first available model id
+	// Only the *first* id is used, matching upstream single-model behavior.
+	function resolveMasterDefaultId(): string | null {
+		try {
+			const userPick = $settings?.models?.[0];
+			if (userPick && availableModels.some((m) => m.id === userPick)) return userPick;
+			const adminPick = ($config?.default_models ?? '').split(',').map((s) => s.trim()).filter(Boolean)[0];
+			if (adminPick && availableModels.some((m) => m.id === adminPick)) return adminPick;
+		} catch (e) {
+			console.error('OverviewTab: resolveMasterDefaultId failed', e);
+		}
+		return availableModels[0]?.id ?? null;
+	}
+
 	$: if (
 		availableModels.length > 0 &&
 		!availableModels.some((model) => model.id === selectedModelId)
 	) {
-		selectedModelId = availableModels[0].id;
+		selectedModelId = resolveMasterDefaultId();
 	}
 	$: if (availableModels.length === 0) {
 		modelMenuOpen = false;
