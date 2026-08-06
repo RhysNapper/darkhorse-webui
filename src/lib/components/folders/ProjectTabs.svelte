@@ -61,7 +61,6 @@
 	}
 
 	function selectTab(tab: ProjectTab) {
-		console.log('[DarkHorse] tab clicked:', tab);
 		if (tab === activeTab) return;
 		activeTab = tab;
 		try {

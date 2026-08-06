@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
-	import { onDestroy, onMount } from 'svelte';
+	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import Spinner from '$lib/components/common/Spinner.svelte';
@@ -38,9 +38,11 @@
 		ready = true;
 	});
 
-	onDestroy(() => {
-		selectedFolder.set(null);
-	});
+	// P4e: intentionally NO onDestroy clearing selectedFolder. Navigating from
+	// this page to `/` (Overview composer → full chat) must keep the folder
+	// selected so Chat.svelte attaches folder_id to the new chat. Chat.svelte
+	// already clears selectedFolder after creating the chat, and the sidebar's
+	// New Chat button also clears it — no leak.
 </script>
 
 <svelte:head>

@@ -50,6 +50,31 @@
 	// --- Right rail state ---
 	let railCollapsed = false;
 
+	// --- Composer state (P4e) ---
+	let composerText = '';
+
+	function submitComposer() {
+		const text = composerText.trim();
+		if (!text) return;
+		try {
+			// Keep folder selected across navigation — Chat.svelte attaches
+			// folder_id = $selectedFolder?.id when creating the chat, then the
+			// `q` param auto-submits the prompt through the real MessageInput.
+			selectedFolderStore.set(folder);
+			goto(`/?q=${encodeURIComponent(text)}`);
+		} catch (e) {
+			console.error('OverviewTab: composer submit failed', e);
+			toast.error('Could not start chat');
+		}
+	}
+
+	function onComposerKeydown(e: KeyboardEvent) {
+		if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+			e.preventDefault();
+			submitComposer();
+		}
+	}
+
 	$: ext = getFolderDataExtensions(folder);
 	$: railCollapsed = !!ext.right_rail_collapsed;
 
@@ -309,27 +334,37 @@
 			</div>
 		{/if}
 
-		<!-- P4d: Open-chat CTA replaces the inline composer.
-		     Clicking navigates to the root chat page with this folder selected,
-		     which gives the user OWUI's full MessageInput (tools, model picker,
-		     attachments, web search). Chat.svelte creates the new chat with
-		     folder_id = selectedFolder.id, so the chat lands in this project. -->
-		<div class="dh-open-chat mt-2 flex justify-center">
-			<button
-				type="button"
-				class="px-5 py-3 rounded-full text-sm font-medium text-white shadow-sm hover:shadow-md transition-all"
-				style="background: linear-gradient(135deg, var(--dh-accent) 0%, var(--dh-accent-strong) 100%);"
-				on:click={() => {
-					try {
-						selectedFolderStore.set(folder);
-						goto('/');
-					} catch (e) {
-						console.error('OverviewTab: open chat failed', e);
-					}
-				}}
+		<!-- P4e: Perplexity-style composer, sticky at the bottom of the main
+		     column. On submit we keep the folder selected and navigate to
+		     `/?q={prompt}` — OWUI's Chat landing auto-submits `q` (submit
+		     defaults to true), giving the full MessageInput experience (tools,
+		     model picker, attachments) with the chat scoped to this folder. -->
+		<div class="dh-composer sticky bottom-0 pt-2 pb-4 -mb-6">
+			<div
+				class="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-lg p-3 flex flex-col gap-2"
 			>
-				→ Start new chat in this project
-			</button>
+				<textarea
+					bind:value={composerText}
+					placeholder={`Start a new chat in ${folder?.name ?? 'this project'}…`}
+					rows="2"
+					on:keydown={onComposerKeydown}
+					class="w-full resize-none bg-transparent text-sm focus:outline-none placeholder:opacity-50"
+				></textarea>
+				<div class="flex items-center justify-between gap-2">
+					<span class="text-xs opacity-40">
+						Enter to send · opens the full chat (tools, models, attachments) in this project
+					</span>
+					<button
+						type="button"
+						disabled={!composerText.trim()}
+						on:click={submitComposer}
+						class="px-4 py-1.5 text-sm rounded-lg text-white disabled:opacity-40 transition-colors"
+						style="background: var(--dh-accent-strong);"
+					>
+						Send
+					</button>
+				</div>
+			</div>
 		</div>
 	</div>
 

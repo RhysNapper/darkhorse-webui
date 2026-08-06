@@ -16,7 +16,13 @@
 
 	export let folder: any;
 
-	$: ext = getFolderDataExtensions(folder);
+	// P4e: plain const, NOT `$:` reactive. A reactive statement doesn't run
+	// until after script init, so `ext` was undefined when the `let` lines
+	// below executed → TypeError on mount → tab appeared "unclickable"
+	// (Svelte aborted the DOM swap and the previous tab's content stayed).
+	// The form intentionally snapshots values at mount — live folder updates
+	// must not clobber in-progress edits.
+	const ext = getFolderDataExtensions(folder);
 
 	let name = folder?.name ?? '';
 	let description = ext.description ?? '';
