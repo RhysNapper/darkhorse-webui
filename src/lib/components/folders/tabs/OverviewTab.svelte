@@ -19,9 +19,10 @@
 		getFolderDataExtensions,
 		setFolderDataExtensions
 	} from '$lib/apis/folders/darkhorse';
-	import { selectedFolder as selectedFolderStore } from '$lib/stores';
+	import { models, selectedFolder as selectedFolderStore } from '$lib/stores';
 	import { generateOverviewSummary } from '$lib/apis/folders/darkhorse-p5';
 	import { HOOK_SUMMARY_MARKER } from '$lib/components/folders/contract';
+	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 
 	dayjs.extend(relativeTime);
 
@@ -52,6 +53,37 @@
 
 	// --- Composer state (P4e) ---
 	let composerText = '';
+	let selectedModelId: string | null = null;
+	let modelMenuOpen = false;
+	let modelPicker: HTMLDivElement | undefined;
+
+	$: availableModels = Array.isArray($models) ? $models.filter((model) => model?.id) : [];
+	$: selectedModel = availableModels.find((model) => model.id === selectedModelId);
+	$: modelLabel = selectedModel?.name ?? selectedModel?.id ?? 'Default model';
+	$: if (
+		availableModels.length > 0 &&
+		!availableModels.some((model) => model.id === selectedModelId)
+	) {
+		selectedModelId = availableModels[0].id;
+	}
+	$: if (availableModels.length === 0) {
+		modelMenuOpen = false;
+	}
+
+	function toggleModelMenu() {
+		if (availableModels.length === 0) return;
+		modelMenuOpen = !modelMenuOpen;
+	}
+
+	function selectModel(id: string) {
+		selectedModelId = id;
+		modelMenuOpen = false;
+		try {
+			localStorage.setItem('dh-overview-composer-model', id);
+		} catch (e) {
+			console.error('OverviewTab: failed to persist composer model', e);
+		}
+	}
 
 	function submitComposer() {
 		const text = composerText.trim();
@@ -61,7 +93,11 @@
 			// folder_id = $selectedFolder?.id when creating the chat, then the
 			// `q` param auto-submits the prompt through the real MessageInput.
 			selectedFolderStore.set(folder);
-			goto(`/?q=${encodeURIComponent(text)}`);
+			const modelParam =
+				selectedModelId && availableModels.some((model) => model.id === selectedModelId)
+					? `&model=${encodeURIComponent(selectedModelId)}`
+					: '';
+			goto(`/?q=${encodeURIComponent(text)}${modelParam}`);
 		} catch (e) {
 			console.error('OverviewTab: composer submit failed', e);
 			toast.error('Could not start chat');
@@ -195,6 +231,29 @@
 
 	onMount(() => {
 		loadSessions();
+
+		try {
+			selectedModelId = localStorage.getItem('dh-overview-composer-model');
+		} catch (e) {
+			console.error('OverviewTab: failed to read composer model', e);
+		}
+
+		const closeModelMenuOnOutsideClick = (event: MouseEvent) => {
+			if (modelMenuOpen && event.target instanceof Node && !modelPicker?.contains(event.target)) {
+				modelMenuOpen = false;
+			}
+		};
+		const closeModelMenuOnEscape = (event: KeyboardEvent) => {
+			if (event.key === 'Escape') modelMenuOpen = false;
+		};
+
+		window.addEventListener('click', closeModelMenuOnOutsideClick);
+		window.addEventListener('keydown', closeModelMenuOnEscape);
+
+		return () => {
+			window.removeEventListener('click', closeModelMenuOnOutsideClick);
+			window.removeEventListener('keydown', closeModelMenuOnEscape);
+		};
 	});
 </script>
 
@@ -354,15 +413,55 @@
 					<span class="text-xs opacity-40">
 						Enter to send · opens the full chat (tools, models, attachments) in this project
 					</span>
-					<button
-						type="button"
-						disabled={!composerText.trim()}
-						on:click={submitComposer}
-						class="px-4 py-1.5 text-sm rounded-lg text-white disabled:opacity-40 transition-colors"
-						style="background: var(--dh-accent-strong);"
-					>
-						Send
-					</button>
+					<div class="flex items-center gap-2 shrink-0">
+						<div class="relative" bind:this={modelPicker}>
+							<button
+								type="button"
+								disabled={availableModels.length === 0}
+								on:click={toggleModelMenu}
+								class="inline-flex max-w-36 items-center gap-1 text-xs px-2.5 py-1 rounded-full border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-850 text-gray-700 dark:text-gray-300 disabled:cursor-not-allowed disabled:opacity-50"
+								aria-haspopup="menu"
+								aria-expanded={modelMenuOpen}
+								title={modelLabel}
+							>
+								<span class="truncate">{modelLabel}</span>
+								<ChevronDown className="size-3 shrink-0 opacity-60" />
+							</button>
+							{#if modelMenuOpen}
+								<div
+									class="absolute bottom-full mb-1 right-0 z-20 max-h-60 w-56 overflow-y-auto rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-1 shadow-lg"
+									role="menu"
+								>
+									{#each availableModels as model (model.id)}
+										<button
+											type="button"
+											role="menuitemradio"
+											aria-checked={selectedModelId === model.id}
+											on:click={() => selectModel(model.id)}
+											class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-left text-xs hover:bg-gray-100 dark:hover:bg-gray-850 cursor-pointer {selectedModelId ===
+											model.id
+												? 'bg-gray-100 dark:bg-gray-850 text-gray-900 dark:text-white'
+												: 'text-gray-700 dark:text-gray-300'}"
+										>
+											<span class="truncate">{model.name ?? model.id}</span>
+											{#if selectedModelId === model.id}
+												<span class="shrink-0 opacity-60" aria-hidden="true">✓</span>
+											{/if}
+										</button>
+									{/each}
+								</div>
+							{/if}
+						</div>
+						<button
+							type="button"
+							disabled={!composerText.trim()}
+							on:click={submitComposer}
+							class="px-4 py-1.5 text-sm rounded-lg text-white disabled:opacity-40 transition-colors"
+							style="background: var(--dh-accent-strong);"
+						>
+							Send
+						</button>
+					</div>
 				</div>
 			</div>
 		</div>
