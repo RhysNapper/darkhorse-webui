@@ -11,7 +11,6 @@
 	import { toast } from 'svelte-sonner';
 
 	import { uploadFile } from '$lib/apis/files';
-	import { repairFilenameIfMangled } from '$lib/apis/folders/darkhorse-filename';
 	import { addFileToKnowledgeById, createNewKnowledge, getKnowledgeById } from '$lib/apis/knowledge';
 	import FileItemModal from '$lib/components/common/FileItemModal.svelte';
 	import { getFolderDataExtensions, setFolderDataExtensions } from '$lib/apis/folders/darkhorse';
@@ -128,28 +127,68 @@
 		}
 	}
 
+	// Hard cap on how long we'll wait for the backend RAG stream per file.
+	// Large PDFs can take minutes to parse+embed; if the stream stalls, we
+	// unstick the UI rather than lock the button forever. The file has usually
+	// been uploaded and queued for processing regardless.
+	const UPLOAD_TIMEOUT_MS = 3 * 60 * 1000;
+	let uploadCancelled = false;
+
+	function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+		return new Promise<T>((resolve, reject) => {
+			const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+			promise.then(
+				(value) => {
+					clearTimeout(timer);
+					resolve(value);
+				},
+				(err) => {
+					clearTimeout(timer);
+					reject(err);
+				}
+			);
+		});
+	}
+
+	function cancelUpload() {
+		uploadCancelled = true;
+		uploading = false;
+		toast('Upload cancelled — background processing may still complete');
+	}
+
 	async function uploadSelectedFiles(selectedFiles: File[]) {
 		if (uploading || selectedFiles.length === 0) return;
 
 		uploading = true;
+		uploadCancelled = false;
 		try {
 			const knowledgeId = await ensureKnowledgeCollection();
 			if (!knowledgeId) return;
 
 			for (const file of selectedFiles) {
+				if (uploadCancelled) break;
 				try {
-					const uploadedFile = await uploadFile(localStorage.token, file);
+					const uploadedFile = await withTimeout(
+						uploadFile(localStorage.token, file),
+						UPLOAD_TIMEOUT_MS,
+						`Upload of ${file.name}`
+					);
 					const fileId = uploadedFile?.id;
 					if (!fileId || uploadedFile?.error) throw new Error('Upload returned no usable file ID');
 
 					const linkedFile = await addFileToKnowledgeById(localStorage.token, knowledgeId, fileId);
 					if (!linkedFile) throw new Error('Could not add file to knowledge collection');
 
-					await repairFilenameIfMangled(localStorage.token, fileId, file.name);
 					toast.success(`Uploaded ${file.name}`);
-				} catch (e) {
-					console.error(`FilesTab: failed to upload ${file.name}`, e);
-					toast.error(`Could not upload ${file.name}`);
+				} catch (e: any) {
+					const msg = String(e?.message ?? e ?? '');
+					if (msg.includes('timed out')) {
+						console.warn(`FilesTab: ${msg} — background processing may still complete`);
+						toast(`${file.name}: still processing in background`);
+					} else {
+						console.error(`FilesTab: failed to upload ${file.name}`, e);
+						toast.error(`Could not upload ${file.name}`);
+					}
 				}
 			}
 		} catch (e) {
@@ -157,6 +196,7 @@
 			console.error('FilesTab: unexpected upload error', e);
 		} finally {
 			uploading = false;
+			uploadCancelled = false;
 			await loadFiles();
 		}
 	}
@@ -273,6 +313,13 @@
 				<div class="flex shrink-0 items-center gap-3">
 					{#if uploading}
 						<span class="text-xs text-gray-500 dark:text-gray-400">Uploading…</span>
+						<button
+							type="button"
+							class="rounded-lg px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+							on:click={cancelUpload}
+						>
+							Cancel
+						</button>
 					{/if}
 					<button
 						type="button"
@@ -317,14 +364,14 @@
 						{#each files as file}
 							<div
 								class="flex min-h-11 cursor-pointer items-center gap-2 border-b border-gray-100 px-2 py-2 text-sm transition-colors hover:bg-gray-50 dark:border-gray-850 dark:hover:bg-gray-900"
-								title={fileModifiedTitle(file)}
+								title={`${fileName(file)} — ${fileModifiedTitle(file)}`}
 								role="button"
 								tabindex="0"
 								on:click={() => openFilePreview(file)}
 								on:keydown={(event) => handleFileRowKeydown(event, file)}
 							>
 								<Document className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
-								<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-100">{fileName(file)}</span>
+								<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-100" title={fileName(file)}>{fileName(file)}</span>
 								<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
 									{formatSize(file?.meta?.size ?? file?.size)}
 								</span>
