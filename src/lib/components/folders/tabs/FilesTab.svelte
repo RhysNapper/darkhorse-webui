@@ -11,7 +11,14 @@
 	import { toast } from 'svelte-sonner';
 
 	import { uploadFile } from '$lib/apis/files';
-	import { addFileToKnowledgeById, createNewKnowledge, getKnowledgeById } from '$lib/apis/knowledge';
+	import {
+		addFileToKnowledgeById,
+		createNewKnowledge,
+		getKnowledgeById,
+		removeFileFromKnowledgeById,
+		searchKnowledgeFilesById
+	} from '$lib/apis/knowledge';
+	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import FileItemModal from '$lib/components/common/FileItemModal.svelte';
 	import { getFolderDataExtensions, setFolderDataExtensions } from '$lib/apis/folders/darkhorse';
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
@@ -24,7 +31,11 @@
 
 	let loading = true;
 	let loadError = false;
+	let loadErrorPage: number | null = null;
 	let files: any[] = [];
+	let totalFiles = 0;
+	let currentPage = 1;
+	let loadingMore = false;
 	let fileInput: HTMLInputElement;
 	let treeExpanded = true;
 	let draggingFiles = false;
@@ -34,6 +45,8 @@
 	let selectedCollectionId: string | undefined;
 	let selectedFile: any = null;
 	let showFileItemModal = false;
+	let filePendingRemoval: any = null;
+	let showRemoveFileConfirm = false;
 
 	$: if (selectedCollectionId === undefined && ext.knowledge_id) {
 		selectedCollectionId = ext.knowledge_id;
@@ -70,22 +83,93 @@
 		return `Modified: ${formatDate(file?.updated_at ?? file?.meta?.updated_at ?? file?.created_at)}`;
 	}
 
-	async function loadFiles(knowledgeId = ext.knowledge_id) {
-		loading = true;
-		loadError = false;
+	function isNotFoundError(error: any): boolean {
+		const status = error?.status ?? error?.statusCode ?? error?.response?.status;
+		const detail = String(error?.detail ?? error?.message ?? error ?? '').toLowerCase();
+		return status === 404 || detail.includes('404') || detail.includes('not found');
+	}
+
+	async function clearDanglingKnowledgeId() {
+		const currentFolder = folder;
+		const persistedFolder = await setFolderDataExtensions(localStorage.token, currentFolder, {
+			knowledge_id: undefined
+		});
+
+		if (!persistedFolder) {
+			console.error('FilesTab: failed to persist dangling knowledge_id repair');
+		}
+
+		// Keep the tab honest immediately even if a transient folder update fails.
+		folder = {
+			...(persistedFolder ?? currentFolder),
+			data: {
+				...((persistedFolder ?? currentFolder)?.data ?? {}),
+				knowledge_id: undefined
+			}
+		};
+		selectedCollectionId = undefined;
+		collectionCreationAttempted = false;
 		files = [];
+		totalFiles = 0;
+		currentPage = 1;
+	}
+
+	async function loadFiles(knowledgeId = ext.knowledge_id, page = 1, append = false) {
+		const loadingMorePage = append && page > 1;
+		if (loadingMorePage) {
+			loadingMore = true;
+			loadError = false;
+			loadErrorPage = null;
+		} else {
+			loading = true;
+			loadError = false;
+			loadErrorPage = null;
+			files = [];
+			totalFiles = 0;
+			currentPage = 1;
+		}
 
 		try {
 			if (!knowledgeId) return;
 
-			const knowledge = await getKnowledgeById(localStorage.token, knowledgeId);
-			files = knowledge?.files ?? [];
+			// The knowledge detail response deliberately does not hydrate files.
+			// Retain this call solely to distinguish a deleted collection from a
+			// list-read failure, then use the canonical paginated files endpoint.
+			if (!loadingMorePage) {
+				await getKnowledgeById(localStorage.token, knowledgeId);
+			}
+
+			const response = await searchKnowledgeFilesById(
+				localStorage.token,
+				knowledgeId,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				page
+			);
+			const pageFiles = response?.items ?? [];
+
+			files = loadingMorePage ? [...files, ...pageFiles] : pageFiles;
+			const responseTotal = Number(response?.total);
+			totalFiles = Number.isFinite(responseTotal) ? responseTotal : files.length;
+			currentPage = page;
 		} catch (e) {
+			if (isNotFoundError(e)) {
+				await clearDanglingKnowledgeId();
+				return;
+			}
+
 			console.error('FilesTab: failed to load knowledge files', e);
 			loadError = true;
-			files = [];
+			loadErrorPage = page;
+			if (!loadingMorePage) {
+				files = [];
+				totalFiles = 0;
+			}
 		} finally {
 			loading = false;
+			loadingMore = false;
 		}
 	}
 
@@ -156,6 +240,28 @@
 		toast('Upload cancelled — background processing may still complete');
 	}
 
+	function offerLinkRetry(knowledgeId: string, fileId: string, name: string) {
+		toast.error('Uploaded but failed to link — retry', {
+			action: {
+				label: 'Retry',
+				onClick: () => retryLinkFile(knowledgeId, fileId, name)
+			}
+		});
+	}
+
+	async function retryLinkFile(knowledgeId: string, fileId: string, name: string) {
+		try {
+			const linkedFile = await addFileToKnowledgeById(localStorage.token, knowledgeId, fileId);
+			if (!linkedFile) throw new Error('Could not add file to knowledge collection');
+
+			toast.success(`Added ${name} to this project`);
+			await loadFiles(knowledgeId);
+		} catch (e) {
+			console.error(`FilesTab: failed to link ${name}`, e);
+			offerLinkRetry(knowledgeId, fileId, name);
+		}
+	}
+
 	async function uploadSelectedFiles(selectedFiles: File[]) {
 		if (uploading || selectedFiles.length === 0) return;
 
@@ -176,8 +282,14 @@
 					const fileId = uploadedFile?.id;
 					if (!fileId || uploadedFile?.error) throw new Error('Upload returned no usable file ID');
 
-					const linkedFile = await addFileToKnowledgeById(localStorage.token, knowledgeId, fileId);
-					if (!linkedFile) throw new Error('Could not add file to knowledge collection');
+					try {
+						const linkedFile = await addFileToKnowledgeById(localStorage.token, knowledgeId, fileId);
+						if (!linkedFile) throw new Error('Could not add file to knowledge collection');
+					} catch (e) {
+						console.error(`FilesTab: failed to link ${file.name}`, e);
+						offerLinkRetry(knowledgeId, fileId, file.name);
+						continue;
+					}
 
 					toast.success(`Uploaded ${file.name}`);
 				} catch (e: any) {
@@ -247,10 +359,27 @@
 		showFileItemModal = true;
 	}
 
-	function handleFileRowKeydown(event: KeyboardEvent, file: any) {
-		if (event.key === 'Enter' || event.key === ' ') {
-			event.preventDefault();
-			openFilePreview(file);
+	function requestRemoveFile(file: any) {
+		if (!file?.id) return;
+		filePendingRemoval = file;
+		showRemoveFileConfirm = true;
+	}
+
+	async function removePendingFile() {
+		const knowledgeId = ext.knowledge_id;
+		const fileId = filePendingRemoval?.id;
+		if (!knowledgeId || !fileId) return;
+
+		try {
+			const result = await removeFileFromKnowledgeById(localStorage.token, knowledgeId, fileId);
+			if (!result) throw new Error('Could not remove file from project');
+
+			toast.success(`Removed ${fileName(filePendingRemoval)} from this project`);
+			filePendingRemoval = null;
+			await loadFiles(knowledgeId);
+		} catch (e) {
+			console.error('FilesTab: failed to remove project file', e);
+			toast.error('Could not remove file from project');
 		}
 	}
 
@@ -260,6 +389,19 @@
 </script>
 
 <FileItemModal bind:show={showFileItemModal} item={selectedFile} edit={false} />
+<ConfirmDialog
+	bind:show={showRemoveFileConfirm}
+	title="Remove file from project?"
+	on:confirm={removePendingFile}
+	on:cancel={() => {
+		filePendingRemoval = null;
+	}}
+>
+	<div class="text-sm text-gray-500 flex-1">
+		This will remove <span class="font-medium">{fileName(filePendingRemoval)}</span> from this project.
+		The original uploaded file will remain available elsewhere.
+	</div>
+</ConfirmDialog>
 
 <div class="max-w-6xl mx-auto px-6 py-8">
 	<div class="grid grid-cols-[260px_minmax(0,1fr)] gap-8 max-[900px]:grid-cols-1">
@@ -307,7 +449,10 @@
 				<div>
 					<h2 class="text-lg font-medium text-gray-900 dark:text-white">Files</h2>
 					<p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-						{files.length} item{files.length === 1 ? '' : 's'}
+						{files.length === totalFiles ? files.length : `${files.length} of ${totalFiles}`} item{totalFiles ===
+						1
+							? ''
+							: 's'}
 					</p>
 				</div>
 				<div class="flex shrink-0 items-center gap-3">
@@ -335,13 +480,21 @@
 			<div class="border-t border-gray-100 dark:border-gray-850">
 				{#if loading}
 					<div class="py-5 text-sm opacity-60">Loading files…</div>
-				{:else if loadError}
-					<div class="py-5 text-sm opacity-60">
-						Couldn't load files for this project. Please try again later.
+				{:else if loadError && files.length === 0}
+					<div class="flex items-center gap-3 py-5 text-sm">
+						<span class="opacity-60">Could not load files.</span>
+						<button
+							type="button"
+							class="rounded-lg px-2 py-1 text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
+							on:click={() =>
+								loadFiles(ext.knowledge_id, loadErrorPage ?? 1, (loadErrorPage ?? 1) > 1)}
+						>
+							Retry
+						</button>
 					</div>
 				{:else if !ext.knowledge_id}
 					<div class="py-5 text-sm opacity-60">
-						This project is not yet linked to a knowledge collection.
+						No files yet — upload a document to create this project's collection.
 					</div>
 				{:else}
 					<button
@@ -359,26 +512,61 @@
 					</button>
 
 					{#if files.length === 0}
-						<div class="py-5 text-sm opacity-60">This knowledge collection has no files yet.</div>
+						<div class="py-5 text-sm opacity-60">No files in this project yet.</div>
 					{:else}
 						{#each files as file}
-							<div
-								class="flex min-h-11 cursor-pointer items-center gap-2 border-b border-gray-100 px-2 py-2 text-sm transition-colors hover:bg-gray-50 dark:border-gray-850 dark:hover:bg-gray-900"
-								title={`${fileName(file)} — ${fileModifiedTitle(file)}`}
-								role="button"
-								tabindex="0"
-								on:click={() => openFilePreview(file)}
-								on:keydown={(event) => handleFileRowKeydown(event, file)}
-							>
-								<Document className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
-								<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-100" title={fileName(file)}>{fileName(file)}</span>
-								<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
-									{formatSize(file?.meta?.size ?? file?.size)}
-								</span>
+							<div class="flex min-h-11 items-center gap-2 border-b border-gray-100 px-2 py-2 text-sm dark:border-gray-850">
+								<button
+									type="button"
+									class="flex min-w-0 flex-1 items-center gap-2 text-left transition-colors hover:text-gray-950 dark:hover:text-white"
+									title={`${fileName(file)} — ${fileModifiedTitle(file)}`}
+									on:click={() => openFilePreview(file)}
+								>
+									<Document className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
+									<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-100" title={fileName(file)}>
+										{fileName(file)}
+									</span>
+									<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+										{formatSize(file?.meta?.size ?? file?.size)}
+									</span>
+								</button>
+								<button
+									type="button"
+									class="shrink-0 rounded-lg px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+									on:click={() => requestRemoveFile(file)}
+								>
+									Remove from project
+								</button>
 							</div>
 						{/each}
 					{/if}
-				{/if}
+
+					{#if loadError}
+						<div class="flex items-center gap-3 py-4 text-sm">
+							<span class="opacity-60">Could not load more files.</span>
+							<button
+								type="button"
+								class="rounded-lg px-2 py-1 text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
+								on:click={() => loadFiles(ext.knowledge_id, loadErrorPage ?? currentPage + 1, true)}
+							>
+								Retry
+							</button>
+						</div>
+					{/if}
+
+					{#if files.length < totalFiles}
+						<div class="py-4">
+							<button
+								type="button"
+								class="rounded-lg px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-200 dark:hover:bg-gray-800"
+								disabled={loadingMore}
+								on:click={() => loadFiles(ext.knowledge_id, currentPage + 1, true)}
+							>
+								{loadingMore ? 'Loading…' : 'Load more'}
+							</button>
+						</div>
+					{/if}
+					{/if}
 			</div>
 
 			{#if draggingFiles}
