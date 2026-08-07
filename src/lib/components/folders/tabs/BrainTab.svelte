@@ -55,6 +55,26 @@
 	let showRemoveConfirm = false;
 	let removingMemory = false;
 
+	// These two must be reactive declarations, not plain functions called from
+	// markup. As functions, Svelte only tracked the argument passed in the
+	// template expression -- `allMemories` was read inside the function body, so
+	// it was never a dependency. The left rail computed its counts once against
+	// the initial empty array and rendered 0 forever, while the grid only appeared
+	// to work because its enclosing {:else if} chain reads `currentMemories` and
+	// so re-rendered incidentally when memories loaded. Same bug, one symptom.
+	$: categoryCounts = allMemories.reduce<Record<string, number>>((counts, memory) => {
+		counts[memory.category] = (counts[memory.category] ?? 0) + 1;
+		return counts;
+	}, {});
+
+	$: memoriesByCategory = allMemories.reduce<Record<string, BrainMemory[]>>(
+		(groups, memory) => {
+			(groups[memory.category] ??= []).push(memory);
+			return groups;
+		},
+		{}
+	);
+
 	$: currentMemories = selectedCategory === 'all' ? allMemories : categoryMemories;
 	$: projectName = folder?.name?.trim() || 'this Project';
 
@@ -76,14 +96,6 @@
 
 	function categoryLabel(category: BrainCategory): string {
 		return categories.find((item) => item.key === category)?.label ?? category;
-	}
-
-	function categoryCount(category: BrainCategory): number {
-		return allMemories.filter((memory) => memory.category === category).length;
-	}
-
-	function categoryItems(category: BrainCategory): BrainMemory[] {
-		return allMemories.filter((memory) => memory.category === category);
 	}
 
 	function memoryTitle(memory: BrainMemory): string {
@@ -312,7 +324,7 @@
 									<Document className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
 									<span class="min-w-0 flex-1">{category.label}</span>
 									<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
-										{categoryCount(category.key)}
+										{categoryCounts[category.key] ?? 0}
 									</span>
 								</button>
 								<button
@@ -330,7 +342,7 @@
 
 							{#if expandedCategories[category.key]}
 								<div class="ml-6 mt-1 space-y-0.5 border-l border-gray-100 pl-2 dark:border-gray-850">
-									{#each categoryItems(category.key).slice(0, 6) as memory (memory.id)}
+									{#each (memoriesByCategory[category.key] ?? []).slice(0, 6) as memory (memory.id)}
 										<button
 											type="button"
 											class="block w-full truncate rounded-md px-2 py-1.5 text-left text-xs text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
@@ -340,9 +352,9 @@
 											{memoryTitle(memory)}
 										</button>
 									{/each}
-									{#if categoryCount(category.key) > 6}
+									{#if (categoryCounts[category.key] ?? 0) > 6}
 										<div class="px-2 py-1 text-xs text-gray-400 dark:text-gray-500">
-											{categoryCount(category.key) - 6} more pages
+											{(categoryCounts[category.key] ?? 0) - 6} more pages
 										</div>
 									{/if}
 								</div>
@@ -461,7 +473,7 @@
 			{:else if selectedCategory === 'all' && viewMode === 'grid'}
 				<div class="space-y-7">
 					{#each categories as category}
-						{@const memories = categoryItems(category.key)}
+						{@const memories = memoriesByCategory[category.key] ?? []}
 						{#if memories.length > 0}
 							<section aria-label={category.label}>
 								<div class="mb-3 flex items-center justify-between">

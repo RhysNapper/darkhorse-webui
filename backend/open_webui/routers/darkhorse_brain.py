@@ -46,6 +46,11 @@ MEM0_TIMEOUT_SECONDS = 5
 # that is the point at which Python-side filtering stops being complete.
 MEM0_LIST_TOP_K = 1000
 
+# The categories the Brain tab groups by. Kept in sync with the query parameter's
+# Literal below and with the frontend's BrainCategory union; a row whose stored
+# category is missing or outside this set is normalised to 'concept' on read.
+BRAIN_CATEGORIES = ('concept', 'entity', 'workstream')
+
 
 class UntagMemoryForm(BaseModel):
     folder_id: str
@@ -102,11 +107,31 @@ def _memory_from_response(data: Any) -> dict[str, Any]:
     return data
 
 
+def _memory_category(memory: dict[str, Any]) -> str:
+    """Every row must land in exactly one known category.
+
+    Rows written before the category classifier shipped carry no 'category' at
+    all, and a row could in principle carry a value we no longer recognise.
+    Returning those verbatim (or as None) made them uncountable: the folder
+    total included them, but the UI groups by iterating the three known
+    categories, so they rendered nowhere and the tab silently displayed fewer
+    pages than it claimed to have.
+
+    'concept' is the fallback because the filter's own classifier already
+    defaults there, so this agrees with how new rows are written rather than
+    inventing a fourth bucket for legacy data. This normalises the read path
+    only -- nothing is written back to mem0.
+    """
+    value = memory.get('category') or _metadata(memory).get('category')
+    return value if value in BRAIN_CATEGORIES else 'concept'
+
+
 def _matches_memory(memory: dict[str, Any], folder_id: str, category: str | None) -> bool:
-    metadata = _metadata(memory)
-    if metadata.get('folder_id') != folder_id:
+    if _metadata(memory).get('folder_id') != folder_id:
         return False
-    return category is None or metadata.get('category') == category
+    # Compare against the normalised category so a filtered view and the
+    # unfiltered list agree about which group a legacy row belongs to.
+    return category is None or _memory_category(memory) == category
 
 
 def _memory_text(memory: dict[str, Any]) -> str:
@@ -114,11 +139,10 @@ def _memory_text(memory: dict[str, Any]) -> str:
 
 
 def _memory_item(memory: dict[str, Any]) -> dict[str, Any]:
-    metadata = _metadata(memory)
     return {
         'id': memory.get('id') or memory.get('memory_id'),
         'text': _memory_text(memory),
-        'category': memory.get('category') or metadata.get('category'),
+        'category': _memory_category(memory),
         'created_at': memory.get('created_at'),
         'updated_at': memory.get('updated_at'),
     }

@@ -219,6 +219,73 @@ def test_get_memories_category_filter_narrows_results(client, monkeypatch):
     }
 
 
+def test_get_memories_normalises_missing_category(client, monkeypatch):
+    """Rows written before the classifier shipped carry no category. They used to
+    serialize as null, which counted toward the folder total but matched none of
+    the three groups the UI iterates -- so the tab claimed more pages than it
+    drew. They must read as 'concept'."""
+    legacy = memory('mem-legacy', 'concept')
+    legacy['metadata'] = {'folder_id': 'p1-verify'}
+
+    install_mem0(monkeypatch, [(200, {'results': [legacy]})])
+
+    body = client.get('/api/v1/darkhorse/brain/p1-verify/memories').json()
+
+    assert [item['category'] for item in body['items']] == ['concept']
+
+
+def test_get_memories_normalises_unknown_category(client, monkeypatch):
+    unknown = memory('mem-weird', 'concept')
+    unknown['metadata'] = {'folder_id': 'p1-verify', 'category': 'sandwich'}
+
+    install_mem0(monkeypatch, [(200, {'results': [unknown]})])
+
+    body = client.get('/api/v1/darkhorse/brain/p1-verify/memories').json()
+
+    assert [item['category'] for item in body['items']] == ['concept']
+
+
+def test_get_memories_category_filter_includes_normalised_rows(client, monkeypatch):
+    """The filtered view and the unfiltered list must agree about which group a
+    legacy row belongs to, or selecting Concepts would hide a row that the All
+    view files under Concepts."""
+    legacy = memory('mem-legacy', 'concept')
+    legacy['metadata'] = {'folder_id': 'p1-verify'}
+    entity = memory('mem-entity', 'entity')
+
+    install_mem0(monkeypatch, [(200, {'results': [legacy, entity]})])
+
+    body = client.get(
+        '/api/v1/darkhorse/brain/p1-verify/memories?category=concept'
+    ).json()
+
+    assert [item['id'] for item in body['items']] == ['mem-legacy']
+    assert body['total'] == 1
+
+
+def test_get_memories_total_equals_sum_of_category_groups(client, monkeypatch):
+    """The defect this guards: total counted 5 while the UI drew 4."""
+    legacy = memory('mem-legacy', 'concept')
+    legacy['metadata'] = {'folder_id': 'p1-verify'}
+    rows = [
+        memory('mem-1', 'concept'),
+        memory('mem-2', 'entity'),
+        memory('mem-3', 'workstream'),
+        legacy,
+    ]
+
+    install_mem0(monkeypatch, [(200, {'results': rows})])
+
+    body = client.get('/api/v1/darkhorse/brain/p1-verify/memories').json()
+
+    grouped = sum(
+        1
+        for item in body['items']
+        if item['category'] in ('concept', 'entity', 'workstream')
+    )
+    assert grouped == body['total'] == 4
+
+
 def test_get_memories_degrades_when_mem0_is_down(client, monkeypatch):
     install_mem0(monkeypatch, [aiohttp.ClientConnectionError('mem0 unavailable')])
 
