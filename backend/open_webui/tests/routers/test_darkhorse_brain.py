@@ -40,6 +40,9 @@ class MockSession:
     def patch(self, url, **kwargs):
         return self.client.request('PATCH', url, **kwargs)
 
+    def put(self, url, **kwargs):
+        return self.client.request('PUT', url, **kwargs)
+
 
 class MockMem0Client:
     def __init__(self, responses):
@@ -58,6 +61,14 @@ class MockMem0Client:
             raise response
         status, payload = response
         return MockResponse(status, payload)
+
+
+@pytest.fixture(autouse=True)
+def mem0_env(monkeypatch):
+    """The OSS mem0 server requires X-API-Key on every route; the router reads
+    it (and the Brain user_id) from the environment at call time."""
+    monkeypatch.setenv('MEM0_ADMIN_API_KEY', 'test-key')
+    monkeypatch.setenv('MEM0_USER_ID', 'rhys')
 
 
 @pytest.fixture
@@ -118,7 +129,65 @@ def test_get_memories_returns_contract_shape(client, monkeypatch):
         'total': 2,
         'degraded': False,
     }
-    assert mock_mem0.calls[0]['json'] == {'filters': {'AND': [{'metadata.folder_id': 'p1-verify'}]}}
+    # OSS mem0: plain /memories (no /v2), listed by user_id, authenticated.
+    # Folder/category filtering is done in Python -- server-side metadata
+    # filters silently return [] on this build.
+    assert mock_mem0.calls[0]['method'] == 'GET'
+    assert mock_mem0.calls[0]['url'] == 'http://mem0:8000/memories'
+    assert mock_mem0.calls[0]['params'] == {'user_id': 'rhys', 'top_k': '1000'}
+    assert mock_mem0.calls[0]['headers'] == {'X-API-Key': 'test-key'}
+
+
+def test_get_memories_excludes_other_folders_and_untagged(client, monkeypatch):
+    """The listing is unfiltered server-side, so the Python filter is the only
+    thing keeping global (folder_id=None) and other-project rows out of a
+    Brain tab. This is the P10 one-way window."""
+    other = memory('mem-other', 'concept')
+    other['metadata'] = {'folder_id': 'other-project', 'category': 'concept'}
+    global_row = memory('mem-global', 'concept')
+    global_row['metadata'] = {'folder_id': None, 'scope': 'global', 'category': 'concept'}
+    no_meta = {'id': 'mem-bare', 'memory': 'bare text'}
+
+    install_mem0(
+        monkeypatch,
+        [(200, {'results': [memory('mem-1', 'concept'), other, global_row, no_meta]})],
+    )
+
+    response = client.get('/api/v1/darkhorse/brain/p1-verify/memories')
+
+    body = response.json()
+    assert [item['id'] for item in body['items']] == ['mem-1']
+    assert body['total'] == 1
+
+
+def test_get_memories_accepts_bare_list_response(client, monkeypatch):
+    install_mem0(monkeypatch, [(200, [memory('mem-1', 'concept')])])
+
+    response = client.get('/api/v1/darkhorse/brain/p1-verify/memories')
+
+    assert [item['id'] for item in response.json()['items']] == ['mem-1']
+
+
+def test_get_memories_paginates(client, monkeypatch):
+    rows = [memory(f'mem-{n}', 'concept') for n in range(5)]
+    install_mem0(monkeypatch, [(200, {'results': rows})])
+
+    response = client.get(
+        '/api/v1/darkhorse/brain/p1-verify/memories?page=2&page_size=2'
+    )
+
+    body = response.json()
+    assert [item['id'] for item in body['items']] == ['mem-2', 'mem-3']
+    assert body['total'] == 5
+
+
+def test_get_memories_degrades_on_mem0_401(client, monkeypatch):
+    """A missing/wrong X-API-Key must degrade, not raise -- fail open."""
+    install_mem0(monkeypatch, [(401, {'detail': 'unauthorized'})])
+
+    response = client.get('/api/v1/darkhorse/brain/p1-verify/memories')
+
+    assert response.json() == {'items': [], 'total': 0, 'degraded': True}
 
 
 def test_get_memories_category_filter_narrows_results(client, monkeypatch):
@@ -167,6 +236,7 @@ def test_untag_memory_preserves_metadata_and_clears_folder_id(client, monkeypatc
                 200,
                 {
                     'id': 'mem-1',
+                    'memory': 'mem-1 text',
                     'metadata': {
                         'folder_id': 'p1-verify',
                         'scope': 'project',
@@ -186,16 +256,22 @@ def test_untag_memory_preserves_metadata_and_clears_folder_id(client, monkeypatc
 
     assert response.status_code == 200
     assert response.json() == {'ok': True, 'memory_id': 'mem-1'}
+    # OSS mem0 updates are PUT /memories/{id} with a MemoryUpdate body; PATCH
+    # and /v2/ both 404. Text is resent because PUT replaces the body.
+    assert mock_mem0.calls[0]['method'] == 'GET'
+    assert mock_mem0.calls[0]['url'] == 'http://mem0:8000/memories/mem-1'
     assert mock_mem0.calls[1] == {
-        'method': 'PATCH',
-        'url': 'http://mem0:8000/v2/memories/mem-1',
+        'method': 'PUT',
+        'url': 'http://mem0:8000/memories/mem-1',
+        'headers': {'X-API-Key': 'test-key'},
         'json': {
             'metadata': {
                 'folder_id': None,
                 'scope': 'project',
                 'category': 'concept',
                 'source': 'chat',
-            }
+            },
+            'text': 'mem-1 text',
         },
     }
 
