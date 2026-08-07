@@ -1,252 +1,529 @@
-<!--
-  DarkHorse fork · P5 (Wave B) — Brain tab
-
-  Read-only view (wave 1) of mem0 memories tagged for the current folder.
-  Fetched via listFolderMemories() (darkhorse-p5.ts), which itself fails
-  open to an empty array on any backend error — so this component never
-  needs to render a distinct "error" UI; the empty state covers both
-  "no memories yet" and "couldn't load memories" cases.
-
-  Props: { folder: Folder }
-
-  P6c: Creating a Brain now creates and persists a project knowledge collection.
--->
 <!-- P5-hook: brain-tab -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import dayjs from 'dayjs';
+	import relativeTime from 'dayjs/plugin/relativeTime';
 	import { toast } from 'svelte-sonner';
 
-	import { setFolderDataExtensions } from '$lib/apis/folders/darkhorse';
-	import { createNewKnowledge } from '$lib/apis/knowledge';
-	import type { BrainMemoryRow } from '$lib/components/folders/contract';
+	import {
+		getFolderBrainMemories,
+		untagFolderBrainMemory,
+		type BrainCategory,
+		type BrainMemory
+	} from '$lib/apis/folders/darkhorse-brain';
+	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
+	import Modal from '$lib/components/common/Modal.svelte';
+	import Tooltip from '$lib/components/common/Tooltip.svelte';
+	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
+	import Document from '$lib/components/icons/Document.svelte';
+	import GlobeAlt from '$lib/components/icons/GlobeAlt.svelte';
+	import Grid from '$lib/components/icons/Grid.svelte';
+	import ListBullet from '$lib/components/icons/ListBullet.svelte';
+	import XMark from '$lib/components/icons/XMark.svelte';
 
-	// Minimal shape — this wave only needs `id` off the folder object.
-	export let folder: { id: string; [key: string]: any };
+	dayjs.extend(relativeTime);
 
-	// P8: read-side mem0 integration is not wired yet. Prior versions POSTed to
-	// `/api/v1/functions/list_folder_memories/run`, but OWUI has no such endpoint
-	// (functions are chat-pipeline filters, not HTTP endpoints), so every Brain
-	// tab load produced 405 log noise. We keep memories = [] and show an honest
-	// empty state until per-folder mem0 tagging + a real query path land.
-	let memories: BrainMemoryRow[] = [];
-	let loading = false;
-	let brainDailyUpdate = false;
-	let savingBrainDailyUpdate = false;
-	let creatingBrain = false;
+	export let folder: { id: string; name?: string; [key: string]: any };
 
-	const formatDate = (value?: string): string => {
-		if (!value) return '';
-		try {
-			const d = dayjs(value);
-			return d.isValid() ? d.format('MMM D, YYYY h:mm A') : '';
-		} catch {
-			return '';
-		}
+	type TreeCategory = BrainCategory | 'all';
+	type ViewMode = 'grid' | 'list';
+
+	const categories: { key: BrainCategory; label: string }[] = [
+		{ key: 'concept', label: 'Concepts' },
+		{ key: 'entity', label: 'Entities' },
+		{ key: 'workstream', label: 'Workstreams' }
+	];
+
+	let mounted = false;
+	let activeFolderId = '';
+	let requestId = 0;
+	let loading = true;
+	let degraded = false;
+	let totalMemories = 0;
+	let allMemories: BrainMemory[] = [];
+	let categoryMemories: BrainMemory[] = [];
+	let selectedCategory: TreeCategory = 'all';
+	let viewMode: ViewMode = 'grid';
+	let expandedCategories: Record<BrainCategory, boolean> = {
+		concept: true,
+		entity: true,
+		workstream: true
 	};
+	let selectedMemory: BrainMemory | null = null;
+	let showMemoryModal = false;
+	let memoryPendingRemoval: BrainMemory | null = null;
+	let showRemoveConfirm = false;
+	let removingMemory = false;
 
-	const load = async () => {
-		// P8: no fetch. Wiring folder-scoped memory reads requires the mem0 filter
-		// to tag writes with folder_id AND a dedicated backend endpoint to query
-		// them; both land in a later wave. Keep the empty list and skip the
-		// 405-generating call.
-		memories = [];
-		loading = false;
-	};
+	$: currentMemories = selectedCategory === 'all' ? allMemories : categoryMemories;
+	$: projectName = folder?.name?.trim() || 'this Project';
 
-	const toggleBrainDailyUpdate = async () => {
-		if (savingBrainDailyUpdate) return;
-
-		const next = !brainDailyUpdate;
-		brainDailyUpdate = next;
-		savingBrainDailyUpdate = true;
-
-		try {
-			const updated = await setFolderDataExtensions(localStorage.token, folder, {
-				brain_daily_update: next
-			} as any);
-
-			if (!updated) throw new Error('Folder preference update returned no folder');
-			folder = updated;
-		} catch (e) {
-			console.error('BrainTab: failed to persist daily Brain preference', e);
-			brainDailyUpdate = !next;
-			toast.error('Could not save preference');
-		} finally {
-			savingBrainDailyUpdate = false;
-		}
-	};
-
-	const createBrain = async () => {
-		if (creatingBrain || folder?.data?.brain_collection_id) return;
-
-		creatingBrain = true;
-		try {
-			const token = localStorage.token;
-			const knowledge = await createNewKnowledge(
-				token,
-				folder.name + ' Brain',
-				'Auto-created Brain collection for project memories',
-				[]
-			);
-			if (!knowledge?.id) throw new Error('Brain collection creation returned no ID');
-
-			const updated = await setFolderDataExtensions(token, folder, {
-				brain_collection_id: knowledge.id
-			} as any);
-			if (!updated) throw new Error('Could not save the Brain collection link');
-
-			folder = updated ?? folder;
-			toast.success('Brain is live for this project');
-		} catch (e) {
-			console.error('BrainTab: failed to create Brain', e);
-			toast.error('Could not create Brain');
-		} finally {
-			creatingBrain = false;
-		}
-	};
+	$: if (mounted && folder?.id && folder.id !== activeFolderId) {
+		activeFolderId = folder.id;
+		selectedCategory = 'all';
+		viewMode = 'grid';
+		allMemories = [];
+		categoryMemories = [];
+		totalMemories = 0;
+		selectedMemory = null;
+		showMemoryModal = false;
+		loadMemories('all');
+	}
 
 	onMount(() => {
-		try {
-			brainDailyUpdate = !!folder?.data?.brain_daily_update;
-		} catch (e) {
-			console.error('BrainTab: failed to hydrate daily Brain preference', e);
-		}
-
-		load();
+		mounted = true;
 	});
 
-	$: if (folder?.id) {
-		load();
+	function categoryLabel(category: BrainCategory): string {
+		return categories.find((item) => item.key === category)?.label ?? category;
+	}
+
+	function categoryCount(category: BrainCategory): number {
+		return allMemories.filter((memory) => memory.category === category).length;
+	}
+
+	function categoryItems(category: BrainCategory): BrainMemory[] {
+		return allMemories.filter((memory) => memory.category === category);
+	}
+
+	function memoryTitle(memory: BrainMemory): string {
+		const firstLine = (memory?.text ?? '')
+			.split('\n')
+			.map((line) => line.trim())
+			.find(Boolean);
+		return firstLine || 'Untitled memory';
+	}
+
+	function memoryPreview(memory: BrainMemory): string {
+		return (memory?.text ?? '').replace(/\s+/g, ' ').trim() || 'No preview available';
+	}
+
+	function relativeDate(value?: string): string {
+		if (!value || !dayjs(value).isValid()) return '';
+		return dayjs(value).fromNow();
+	}
+
+	function fullDate(value?: string): string {
+		if (!value || !dayjs(value).isValid()) return '—';
+		return dayjs(value).format('MMM D, YYYY h:mm A');
+	}
+
+	async function loadMemories(category: TreeCategory = selectedCategory) {
+		const folderId = folder?.id;
+		if (!folderId || typeof localStorage === 'undefined') return;
+
+		const thisRequest = ++requestId;
+		loading = true;
+		degraded = false;
+
+		try {
+			const response = await getFolderBrainMemories(localStorage.token, folderId, {
+				category: category === 'all' ? undefined : category,
+				page: 1,
+				pageSize: 200
+			});
+			if (thisRequest !== requestId) return;
+
+			if (category === 'all') {
+				allMemories = response.items;
+				totalMemories = response.total;
+			} else {
+				categoryMemories = response.items;
+			}
+			degraded = response.degraded;
+		} catch (error) {
+			if (thisRequest !== requestId) return;
+
+			console.error('BrainTab: failed to load Brain memories', error);
+			degraded = true;
+			if (category === 'all') {
+				allMemories = [];
+				totalMemories = 0;
+			} else {
+				categoryMemories = [];
+			}
+		} finally {
+			if (thisRequest === requestId) loading = false;
+		}
+	}
+
+	function selectCategory(category: TreeCategory) {
+		if (selectedCategory === category && !loading) return;
+
+		selectedCategory = category;
+		if (category !== 'all') categoryMemories = [];
+		loadMemories(category);
+	}
+
+	function toggleCategory(category: BrainCategory) {
+		expandedCategories = {
+			...expandedCategories,
+			[category]: !expandedCategories[category]
+		};
+	}
+
+	function openMemory(memory: BrainMemory) {
+		selectedMemory = memory;
+		showMemoryModal = true;
+	}
+
+	function requestRemoveMemory(memory: BrainMemory | null) {
+		if (!memory?.id || removingMemory) return;
+		memoryPendingRemoval = memory;
+		showRemoveConfirm = true;
+	}
+
+	async function removePendingMemory() {
+		const memory = memoryPendingRemoval;
+		if (!memory?.id || !folder?.id || removingMemory) return;
+
+		removingMemory = true;
+		try {
+			const response = await untagFolderBrainMemory(localStorage.token, folder.id, memory.id);
+			if (!response?.ok && !response?.not_found) {
+				throw new Error('Brain memory could not be removed');
+			}
+
+			allMemories = allMemories.filter((item) => item.id !== memory.id);
+			categoryMemories = categoryMemories.filter((item) => item.id !== memory.id);
+			totalMemories = Math.max(0, totalMemories - 1);
+			showMemoryModal = false;
+			selectedMemory = null;
+			memoryPendingRemoval = null;
+			toast.success('Removed from this Project\'s Brain');
+
+			await loadMemories('all');
+			if (selectedCategory !== 'all') await loadMemories(selectedCategory);
+		} catch (error) {
+			console.error('BrainTab: failed to remove Brain memory', error);
+			toast.error('Could not remove this memory from the Brain');
+		} finally {
+			removingMemory = false;
+		}
 	}
 </script>
 
-<div class="flex flex-col w-full h-full">
-	{#if loading}
-		<div class="flex items-center justify-center py-12 text-sm text-gray-500 dark:text-gray-400">
-			Loading memories...
-		</div>
-	{:else if memories.length === 0 && folder?.data?.brain_collection_id}
-		<div
-			class="flex flex-1 flex-col items-center px-4 pt-[clamp(8rem,22vh,14rem)] pb-12 text-center"
-		>
-			<div
-				class="w-full max-w-[520px] rounded-xl border border-gray-200 bg-white p-5 text-left dark:border-gray-800 dark:bg-gray-900"
-			>
-				<h2 class="text-lg font-medium text-gray-800 dark:text-white">Brain is live</h2>
-				<p class="mt-1 text-sm leading-relaxed text-gray-500 dark:text-gray-400">
-					The knowledge collection is created and linked to this project.
-				</p>
-				<p class="mt-3 text-xs leading-relaxed text-gray-500 dark:text-gray-500">
-					Per-project memories are not surfaced here yet — the mem0 read path
-					lands in a later wave. Documents you add in Files are already searchable
-					by chats in this project.
-				</p>
-			</div>
-		</div>
-	{:else if memories.length === 0}
-		<div
-			class="flex flex-1 flex-col items-center px-4 pt-[clamp(8rem,22vh,14rem)] pb-12 text-center"
-		>
-			<div class="flex w-full max-w-[720px] flex-col items-center">
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					viewBox="0 0 40 40"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					class="mb-3 size-10 text-gray-700 dark:text-gray-200"
-					aria-hidden="true"
-				>
-					<circle cx="20" cy="20" r="15" />
-					<path d="M14 18c0-3 2.2-5 5-5 2 0 3.5 1 4.5 2.5" />
-					<path d="M26 22c0 3-2.2 5-5 5-2 0-3.5-1-4.5-2.5" />
-					<path d="M17 20c1.1-1.5 2.2-2.2 3.5-2.2 1.3 0 2.4.7 3.5 2.2" />
-					<path d="M20 13v14" />
-				</svg>
+<ConfirmDialog
+	bind:show={showRemoveConfirm}
+	title="Remove from Brain?"
+	confirmLabel="Remove"
+	on:confirm={removePendingMemory}
+	on:cancel={() => {
+		memoryPendingRemoval = null;
+	}}
+>
+	<div class="flex-1 text-sm leading-relaxed text-gray-500 dark:text-gray-400">
+		Remove this from the <span class="font-medium text-gray-700 dark:text-gray-200">{projectName}</span>
+		Brain? The memory stays in your Global Memory and other chats can still recall it. Only the Brain page
+		for this Project is removed.
+	</div>
+</ConfirmDialog>
 
-				<h2 class="text-lg font-medium text-gray-800 dark:text-white">
-					Brain makes this project smarter
-				</h2>
-				<p class="mt-1 max-w-[640px] text-sm text-gray-500 dark:text-gray-400">
-					Organise activity from this project into a knowledge base that helps Computer work more
-					effectively.
-				</p>
-
-				<div
-					class="mt-4 w-full rounded-xl border border-gray-200 bg-white p-5 text-left dark:border-gray-800 dark:bg-gray-900"
-				>
-					<div class="flex flex-col gap-4 pb-5 sm:flex-row sm:items-center sm:justify-between">
-						<div class="min-w-0">
-							<div class="text-sm font-medium text-gray-800 dark:text-white">Update Brain daily</div>
-							<p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-								Creates Brain on the next daily run, then updates it daily when there are new Computer
-								sessions. Uses credits when it runs.
-							</p>
-						</div>
-						<button
-							type="button"
-							role="switch"
-							aria-checked={brainDailyUpdate}
-							aria-label="Update Brain daily"
-							disabled={savingBrainDailyUpdate}
-							on:click={toggleBrainDailyUpdate}
-							class="relative inline-flex h-5 w-8 shrink-0 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 dark:focus:ring-offset-gray-900 disabled:cursor-not-allowed disabled:opacity-50 {brainDailyUpdate
-								? 'bg-gray-800 dark:bg-gray-100'
-								: 'bg-gray-300 dark:bg-gray-700'}"
-						>
-							<span
-								class="pointer-events-none inline-block size-4 translate-y-0.5 rounded-full bg-white shadow-sm transition-transform {brainDailyUpdate
-									? 'translate-x-3.5 dark:bg-gray-900'
-									: 'translate-x-0.5'}"
-							></span>
-						</button>
-					</div>
-
-					<div class="border-t border-gray-200 pt-5 dark:border-gray-800">
-						<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-							<div class="min-w-0">
-								<div class="text-sm font-medium text-gray-800 dark:text-white">Create Brain now</div>
-								<p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-									Creates Brain immediately from current Computer sessions. Runs once and uses credits.
-								</p>
-							</div>
-							<button
-								type="button"
-								on:click={createBrain}
-								disabled={creatingBrain}
-								class="shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium text-white transition-colors hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-gray-900"
-								style="background: var(--dh-accent-strong);"
-							>
-								{creatingBrain ? 'Creating Brain…' : 'Create Brain'}
-							</button>
-						</div>
-					</div>
+<Modal bind:show={showMemoryModal} size="md" containerClassName="p-3" className="bg-white dark:bg-gray-900 rounded-3xl">
+	{#if selectedMemory}
+		<div class="w-full p-5 dark:text-gray-300">
+			<div class="flex items-start justify-between gap-4 border-b border-gray-100 pb-4 dark:border-gray-850">
+				<div class="min-w-0">
+					<h2 class="line-clamp-2 text-lg font-medium text-gray-900 dark:text-white">
+						{memoryTitle(selectedMemory)}
+					</h2>
+					<span
+						class="mt-2 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+					>
+						{categoryLabel(selectedMemory.category)}
+					</span>
 				</div>
-			</div>
-		</div>
-	{:else}
-		<div class="flex flex-col gap-2 py-2">
-			{#each memories as row (row.id)}
-				<div
-					class="flex flex-col gap-1 px-4 py-3 rounded-xl border border-gray-100 dark:border-gray-850 bg-white dark:bg-gray-900"
+				<button
+					type="button"
+					aria-label="Close memory details"
+					class="shrink-0 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+					on:click={() => (showMemoryModal = false)}
 				>
-					<div class="text-sm text-gray-800 dark:text-gray-100 whitespace-pre-wrap break-words">
-						{row.memory}
-					</div>
-					<div class="flex items-center gap-2 text-xs text-gray-400 dark:text-gray-500">
-						{#if row.created_at}
-							<span>{formatDate(row.created_at)}</span>
-						{/if}
-						{#if row.score !== undefined && row.score !== null}
-							<span>&middot;</span>
-							<span>score {row.score.toFixed ? row.score.toFixed(2) : row.score}</span>
-						{/if}
-					</div>
+					<XMark className="size-4" />
+				</button>
+			</div>
+
+			<div class="max-h-[48vh] overflow-y-auto py-4 text-sm leading-relaxed text-gray-700 dark:text-gray-200">
+				<div class="whitespace-pre-wrap break-words">{selectedMemory.text}</div>
+			</div>
+
+			<div class="flex flex-col gap-4 border-t border-gray-100 pt-4 dark:border-gray-850 sm:flex-row sm:items-end sm:justify-between">
+				<div class="grid gap-1 text-xs text-gray-500 dark:text-gray-400">
+					<div>Created {fullDate(selectedMemory.created_at)}</div>
+					<div>Updated {fullDate(selectedMemory.updated_at)}</div>
 				</div>
-			{/each}
+				<button
+					type="button"
+					disabled={removingMemory}
+					class="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+					on:click={() => requestRemoveMemory(selectedMemory)}
+				>
+					Remove from Brain
+				</button>
+			</div>
 		</div>
 	{/if}
+</Modal>
+
+<div class="mx-auto max-w-6xl px-6 py-8">
+	<div class="mb-6 rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
+		<h2 class="text-lg font-medium text-gray-900 dark:text-white">Brain</h2>
+		<p class="mt-1 max-w-2xl text-sm leading-relaxed text-gray-500 dark:text-gray-400">
+			Organised memory based on your sessions and connectors, used by Computer
+		</p>
+	</div>
+
+	<div class="grid grid-cols-[260px_minmax(0,1fr)] gap-8 max-[900px]:grid-cols-1">
+		<aside class="min-w-0 max-[900px]:hidden" aria-label="Brain page tree">
+			<div class="flex min-h-[420px] flex-col rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900">
+				<button
+					type="button"
+					class={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors ${
+						selectedCategory === 'all'
+							? 'bg-gray-100 font-medium text-gray-900 dark:bg-gray-800 dark:text-white'
+							: 'text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-800'
+					}`}
+					on:click={() => selectCategory('all')}
+				>
+					<Document className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
+					<span class="min-w-0 flex-1">All</span>
+					<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">{totalMemories} pages</span>
+				</button>
+
+				<div class="mt-2 border-t border-gray-100 pt-2 dark:border-gray-850">
+					{#each categories as category}
+						<div class="mb-1">
+							<div
+								class={`flex items-center rounded-lg transition-colors ${
+									selectedCategory === category.key
+										? 'bg-gray-100 dark:bg-gray-800'
+										: 'hover:bg-gray-50 dark:hover:bg-gray-800'
+								}`}
+							>
+								<button
+									type="button"
+									class={`flex min-w-0 flex-1 items-center gap-2 rounded-l-lg px-2 py-2 text-left text-sm ${
+										selectedCategory === category.key
+											? 'font-medium text-gray-900 dark:text-white'
+											: 'text-gray-600 dark:text-gray-300'
+									}`}
+									on:click={() => selectCategory(category.key)}
+								>
+									<Document className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
+									<span class="min-w-0 flex-1">{category.label}</span>
+									<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+										{categoryCount(category.key)}
+									</span>
+								</button>
+								<button
+									type="button"
+									class="rounded-r-lg p-2 text-gray-500 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+									aria-label={`${expandedCategories[category.key] ? 'Collapse' : 'Expand'} ${category.label}`}
+									aria-expanded={expandedCategories[category.key]}
+									on:click={() => toggleCategory(category.key)}
+								>
+									<ChevronDown
+										className={`size-3.5 transition-transform ${expandedCategories[category.key] ? '' : '-rotate-90'}`}
+									/>
+								</button>
+							</div>
+
+							{#if expandedCategories[category.key]}
+								<div class="ml-6 mt-1 space-y-0.5 border-l border-gray-100 pl-2 dark:border-gray-850">
+									{#each categoryItems(category.key).slice(0, 6) as memory (memory.id)}
+										<button
+											type="button"
+											class="block w-full truncate rounded-md px-2 py-1.5 text-left text-xs text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+											title={memoryTitle(memory)}
+											on:click={() => openMemory(memory)}
+										>
+											{memoryTitle(memory)}
+										</button>
+									{/each}
+									{#if categoryCount(category.key) > 6}
+										<div class="px-2 py-1 text-xs text-gray-400 dark:text-gray-500">
+											{categoryCount(category.key) - 6} more pages
+										</div>
+									{/if}
+								</div>
+							{/if}
+						</div>
+					{/each}
+				</div>
+
+				<div class="mt-auto border-t border-gray-100 pt-2 dark:border-gray-850">
+					<Tooltip content="Coming soon" className="block">
+						<span class="block">
+							<button
+								type="button"
+								disabled
+								class="flex w-full cursor-not-allowed items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-gray-400 opacity-60 dark:text-gray-500"
+							>
+								<GlobeAlt className="size-4 shrink-0" />
+								<span>Globe view</span>
+							</button>
+						</span>
+					</Tooltip>
+				</div>
+			</div>
+		</aside>
+
+		<main class="min-w-0">
+			<div class="mb-5 flex items-start justify-between gap-4">
+				<div>
+					<h3 class="text-lg font-medium text-gray-900 dark:text-white">
+						{selectedCategory === 'all' ? 'All pages' : categoryLabel(selectedCategory)}
+					</h3>
+					<p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+						{selectedCategory === 'all' ? totalMemories : currentMemories.length} page{(selectedCategory === 'all'
+							? totalMemories
+							: currentMemories.length) === 1
+							? ''
+							: 's'}
+					</p>
+				</div>
+				<div class="flex shrink-0 items-center gap-1">
+					{#if selectedCategory === 'all'}
+						<button
+							type="button"
+							aria-label="Use card view"
+							aria-pressed={viewMode === 'grid'}
+							class={`rounded-lg p-2 transition-colors ${
+								viewMode === 'grid'
+									? 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white'
+									: 'text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100'
+							}`}
+							on:click={() => (viewMode = 'grid')}
+						>
+							<Grid className="size-4" />
+						</button>
+						<button
+							type="button"
+							aria-label="Use list view"
+							aria-pressed={viewMode === 'list'}
+							class={`rounded-lg p-2 transition-colors ${
+								viewMode === 'list'
+									? 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white'
+									: 'text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100'
+							}`}
+							on:click={() => (viewMode = 'list')}
+						>
+							<ListBullet className="size-4" />
+						</button>
+					{/if}
+					<Tooltip content="Coming soon" className="block">
+						<span class="block">
+							<button
+								type="button"
+								disabled
+								aria-label="Globe view coming soon"
+								class="cursor-not-allowed rounded-lg p-2 text-gray-400 opacity-60 dark:text-gray-500"
+							>
+								<GlobeAlt className="size-4" />
+							</button>
+						</span>
+					</Tooltip>
+				</div>
+			</div>
+
+			{#if degraded}
+				<div
+					class="mb-4 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
+					role="status"
+				>
+					Brain data is temporarily unavailable. Chat still works.
+				</div>
+			{/if}
+
+			{#if loading}
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Loading Brain pages">
+					{#each Array(6) as _}
+						<div class="h-40 animate-pulse rounded-xl border border-gray-100 bg-gray-50 p-4 dark:border-gray-850 dark:bg-gray-900">
+							<div class="h-3 w-16 rounded bg-gray-200 dark:bg-gray-800"></div>
+							<div class="mt-4 h-4 w-4/5 rounded bg-gray-200 dark:bg-gray-800"></div>
+							<div class="mt-2 h-3 w-full rounded bg-gray-200 dark:bg-gray-800"></div>
+							<div class="mt-2 h-3 w-3/4 rounded bg-gray-200 dark:bg-gray-800"></div>
+						</div>
+					{/each}
+				</div>
+			{:else if totalMemories === 0 && !degraded}
+				<div class="flex min-h-[280px] items-center justify-center px-6 text-center text-sm leading-relaxed text-gray-500 dark:text-gray-400">
+					This Project's Brain is empty. Chat in this Project to build it up.
+				</div>
+			{:else if selectedCategory !== 'all' && currentMemories.length === 0}
+				<div class="flex min-h-[240px] items-center justify-center text-sm text-gray-500 dark:text-gray-400">
+					No pages
+				</div>
+			{:else if selectedCategory === 'all' && currentMemories.length === 0}
+				<div class="flex min-h-[240px] items-center justify-center text-sm text-gray-500 dark:text-gray-400">
+					No pages
+				</div>
+			{:else if selectedCategory === 'all' && viewMode === 'grid'}
+				<div class="space-y-7">
+					{#each categories as category}
+						{@const memories = categoryItems(category.key)}
+						{#if memories.length > 0}
+							<section aria-label={category.label}>
+								<div class="mb-3 flex items-center justify-between">
+									<h4 class="text-sm font-medium text-gray-700 dark:text-gray-200">{category.label}</h4>
+									<span class="text-xs text-gray-500 dark:text-gray-400">{memories.length} pages</span>
+								</div>
+								<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+									{#each memories as memory (memory.id)}
+										<button
+											type="button"
+											class="flex min-h-40 flex-col rounded-xl border border-gray-200 bg-white p-4 text-left transition-colors hover:border-gray-300 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-400 dark:border-gray-800 dark:bg-gray-900 dark:hover:border-gray-700 dark:hover:bg-gray-850"
+											on:click={() => openMemory(memory)}
+										>
+											<div class="flex items-start justify-between gap-3">
+												<h5 class="line-clamp-2 text-sm font-medium leading-snug text-gray-900 dark:text-gray-100">
+													{memoryTitle(memory)}
+												</h5>
+												<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+													{relativeDate(memory.updated_at ?? memory.created_at)}
+												</span>
+											</div>
+											<p class="mt-3 line-clamp-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+												{memoryPreview(memory)}
+											</p>
+										</button>
+									{/each}
+								</div>
+							</section>
+						{/if}
+					{/each}
+				</div>
+			{:else}
+				<div class="border-t border-gray-100 dark:border-gray-850">
+					{#each currentMemories as memory (memory.id)}
+						<button
+							type="button"
+							class="flex min-h-16 w-full items-center gap-3 border-b border-gray-100 px-2 py-3 text-left transition-colors hover:bg-gray-50 dark:border-gray-850 dark:hover:bg-gray-900"
+							on:click={() => openMemory(memory)}
+						>
+							<Document className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
+							<div class="min-w-0 flex-1">
+								<div class="flex min-w-0 items-center gap-2">
+									<span class="truncate text-sm font-medium text-gray-900 dark:text-gray-100">
+										{memoryTitle(memory)}
+									</span>
+									{#if selectedCategory === 'all'}
+										<span
+											class="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+										>
+											{categoryLabel(memory.category)}
+										</span>
+									{/if}
+								</div>
+								<p class="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">{memoryPreview(memory)}</p>
+							</div>
+							<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+								{relativeDate(memory.updated_at ?? memory.created_at)}
+							</span>
+						</button>
+					{/each}
+				</div>
+			{/if}
+		</main>
+	</div>
 </div>
