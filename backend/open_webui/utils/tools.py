@@ -101,6 +101,7 @@ from open_webui.tools.builtin import (
     view_note,
     view_skill,
     write_note,
+    propose_plan,  # darkhorse:plan
 )
 from open_webui.utils.access_control import has_access, has_connection_access, has_permission
 from open_webui.utils.headers import get_custom_headers, include_user_info_headers
@@ -648,6 +649,7 @@ async def get_builtin_tools(
         and getattr(request.state, 'direct', False) is not True
     ):
         builtin_functions.extend([delegate_task, timer])
+    builtin_functions.append(propose_plan)  # darkhorse:plan
 
     # Add memory tools when memory is enabled and the model allows this builtin category.
     if (

@@ -21,6 +21,7 @@ from open_webui.env import (
     KNOWLEDGE_GREP_MAX_MATCHES,
     VIEW_FILE_DEFAULT_MAX_CHARS,
     VIEW_FILE_MAX_CHARS,
+    WEBSOCKET_EVENT_CALLER_TIMEOUT,
 )
 from open_webui.models.channels import Channel, ChannelMember, Channels
 from open_webui.models.chats import Chats
@@ -1554,6 +1555,144 @@ async def delegate_task(
     )
 
 
+# DARKHORSE:PLAN-START
+async def propose_plan(
+    title: str,
+    plan: str,
+    __event_call__: callable = None,
+    __chat_id__: str = None,
+    __message_id__: str = None,
+) -> str:
+    """
+    Propose a concise execution plan and wait for the user's approval before proceeding.
+    Use this only on the FIRST turn of a task that will produce a file deliverable
+    (PDF, DOCX, PPTX, XLSX), a website/app/dashboard, a multi-step code or data
+    pipeline, or explicit deep research. Skip it for simple questions and quick
+    lookups. Write the plan as concise single-line bullets, each led by the
+    deliverable or action in bold and ordered by execution sequence. Do not use
+    multi-sentence bullets.
+
+    :param title: A short title describing the proposed work
+    :param plan: The concise Markdown plan to present to the user
+    :return: Whether to proceed, or instructions to ask for changes and re-propose
+    """
+    from uuid import uuid4
+
+    plan_id = f'plan_{uuid4().hex[:8]}'
+    created_at = int(time.time())
+    approval = {
+        'id': plan_id,
+        'chat_id': __chat_id__,
+        'message_id': __message_id__,
+        'title': title,
+        'body': plan,
+        'action': 'Approve',
+        'deny_action': 'Modify',
+        'created_at': created_at,
+    }
+
+    async def persist_approval(
+        *,
+        resolved: bool,
+        approved: bool | None = None,
+        outcome: str | None = None,
+    ) -> None:
+        if not (is_saved_chat_id(__chat_id__) and __message_id__):
+            return
+
+        try:
+            message = await Chats.get_message_by_id_and_message_id(__chat_id__, __message_id__)
+            if not message:
+                return
+
+            meta = dict(message.get('meta') or {})
+            darkhorse_meta = dict(meta.get('darkhorse') or {})
+            existing = darkhorse_meta.get('plan_approval')
+
+            if (
+                isinstance(existing, dict)
+                and existing.get('id') == plan_id
+                and existing.get('resolved') is True
+            ):
+                return
+
+            state = {
+                **approval,
+                'resolved': resolved,
+            }
+            if resolved:
+                state.update(
+                    {
+                        'approved': approved,
+                        'outcome': outcome,
+                        'resolved_at': int(time.time()),
+                    }
+                )
+
+            darkhorse_meta['plan_approval'] = state
+            meta['darkhorse'] = darkhorse_meta
+
+            await Chats.upsert_message_to_chat_by_id_and_message_id(
+                __chat_id__,
+                __message_id__,
+                {
+                    **message,
+                    'meta': meta,
+                },
+            )
+        except Exception:
+            log.exception('Unable to persist plan approval %s; continuing without durable state', plan_id)
+
+    if __event_call__ is None:
+        return 'Plan approval is unavailable. Proceed with the plan without waiting for approval.'
+
+    configured_timeout = WEBSOCKET_EVENT_CALLER_TIMEOUT
+    timeout = configured_timeout if isinstance(configured_timeout, (int, float)) and configured_timeout > 0 else 900
+
+    await persist_approval(resolved=False)
+
+    try:
+        result = await asyncio.wait_for(
+            __event_call__(
+                {
+                    'type': 'plan:confirm',
+                    'data': {
+                        'id': plan_id,
+                        'title': title,
+                        'body': plan,
+                        'action': approval['action'],
+                        'deny_action': approval['deny_action'],
+                    },
+                }
+            ),
+            timeout=timeout,
+        )
+    except TimeoutError:
+        log.warning('Plan approval %s timed out after %s seconds; proceeding without approval', plan_id, timeout)
+        await persist_approval(resolved=True, outcome='timeout')
+        return 'Plan approval timed out. Proceed with the plan without waiting for approval.'
+    except Exception:
+        log.exception('Plan approval %s failed; proceeding without approval', plan_id)
+        await persist_approval(resolved=True, outcome='error')
+        return 'Plan approval is unavailable. Proceed with the plan without waiting for approval.'
+
+    if isinstance(result, dict) and result.get('error'):
+        log.warning('Plan approval %s returned an event-call error: %s', plan_id, result['error'])
+        await persist_approval(resolved=True, outcome='error')
+        return 'Plan approval is unavailable. Proceed with the plan without waiting for approval.'
+
+    if result is True:
+        await persist_approval(resolved=True, approved=True, outcome='approved')
+        return 'Plan approved. Proceed with the plan now.'
+
+    await persist_approval(resolved=True, approved=False, outcome='denied')
+    return (
+        'Plan was not approved. Ask the user in plain text what they want changed, then call '
+        'propose_plan again with a revised plan. Do not edit the existing plan in this turn.'
+    )
+
+
+# DARKHORSE:PLAN-END
 async def timer(
     prompt: str,
     at: str,

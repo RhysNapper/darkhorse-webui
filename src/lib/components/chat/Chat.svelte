@@ -120,6 +120,7 @@
 	import XMark from '../icons/XMark.svelte';
 	import EmbeddedChatHistoryDropdown from './EmbeddedChatHistoryDropdown.svelte';
 	import InputVariablesModal from './MessageInput/InputVariablesModal.svelte';
+	import PlanConfirmCard from './PlanConfirmCard.svelte'; // darkhorse:j1
 
 	export let chatIdProp = '';
 	export let embedded = false;
@@ -164,6 +165,71 @@
 	let eventConfirmationInputType = '';
 	let eventConfirmationInputOptions: ({ label?: string; value: string } | string)[] = [];
 	let eventCallback = null;
+	let planConfirmation = null;
+	let planEventCallback = null;
+	let resolvedPlanIds = new Set();
+
+	const showPendingPlanApproval = (approval) => {
+		if (!approval?.id || approval.resolved === true || resolvedPlanIds.has(approval.id)) {
+			return;
+		}
+
+		planConfirmation = {
+			id: approval.id,
+			title: approval.title ?? '',
+			body: approval.body ?? '',
+			action: approval.action,
+			deny_action: approval.deny_action
+		};
+	};
+
+	const rehydratePendingPlanApproval = () => {
+		const pendingApprovals = Object.values(history?.messages ?? {})
+			.map((message) => message?.meta?.darkhorse?.plan_approval)
+			.filter((approval) => approval?.id && approval.resolved !== true)
+			.sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
+
+		showPendingPlanApproval(pendingApprovals.at(-1));
+	};
+
+	const resolvePlanConfirmation = async (id, approved) => {
+		if (!id || resolvedPlanIds.has(id) || planConfirmation?.id !== id) {
+			return;
+		}
+
+		resolvedPlanIds.add(id);
+
+		const callback = planEventCallback;
+		planEventCallback = null;
+		planConfirmation = null;
+
+		try {
+			callback?.(approved);
+		} catch (error) {
+			console.error('Unable to resolve plan confirmation:', error);
+		}
+
+		const message = Object.values(history?.messages ?? {}).find(
+			(item) => item?.meta?.darkhorse?.plan_approval?.id === id
+		);
+		const approval = message?.meta?.darkhorse?.plan_approval;
+
+		if (!approval || approval.resolved === true) {
+			return;
+		}
+
+		approval.resolved = true;
+		approval.approved = approved;
+		approval.outcome = approved ? 'approved' : 'denied';
+		approval.resolved_at = Math.floor(Date.now() / 1000);
+		history = history;
+
+		try {
+			await saveChatHandler($chatId, history);
+		} catch (error) {
+			console.error('Unable to persist plan confirmation resolution:', error);
+		}
+	};
 
 	let selectedModels = [''];
 	let atSelectedModel: Model | undefined;
@@ -1100,6 +1166,37 @@
 
 					eventConfirmationTitle = data.title;
 					eventConfirmationMessage = data.message;
+				// DARKHORSE:PLAN-START
+				} else if (type === 'plan:confirm') {
+					if (!data?.id) {
+						console.warn('Ignoring malformed plan confirmation event');
+						cb?.(true);
+						return;
+					}
+
+					planEventCallback = cb;
+
+					const planApproval = {
+						id: data.id,
+						chat_id: $chatId,
+						message_id: event.message_id,
+						title: data.title ?? '',
+						body: data.body ?? '',
+						action: data.action,
+						deny_action: data.deny_action,
+						created_at: Math.floor(Date.now() / 1000),
+						resolved: false
+					};
+
+					message.meta = {
+						...(message.meta ?? {}),
+						darkhorse: {
+							...(message.meta?.darkhorse ?? {}),
+							plan_approval: planApproval
+						}
+					};
+					showPendingPlanApproval(planApproval);
+				// DARKHORSE:PLAN-END
 				} else if (type === 'execute') {
 					eventCallback = cb;
 
@@ -1386,6 +1483,13 @@
 				pageSubscribe();
 				showControlsSubscribe();
 				selectedFolderSubscribe();
+
+				if (planEventCallback) {
+					const callback = planEventCallback;
+					planEventCallback = null;
+					planConfirmation = null;
+					callback(true);
+				}
 
 				// Clear the selected chat when leaving the chat surface (e.g. navigating
 				// to the admin panel), otherwise the previously-viewed chat stays selected
@@ -2018,6 +2122,11 @@
 				// Sanitize history: repair orphaned references and structurally-malformed
 				// nodes from failed regenerations (#24424, #24157, #20474)
 				sanitizeHistory(history);
+
+				planConfirmation = null;
+				planEventCallback = null;
+				resolvedPlanIds = new Set();
+				rehydratePendingPlanApproval();
 
 				chatTitle.set(chatContent.title);
 
@@ -3768,6 +3877,19 @@
 		eventCallback(false);
 	}}
 />
+
+{#if planConfirmation}
+	<PlanConfirmCard
+		id={planConfirmation.id}
+		title={planConfirmation.title}
+		body={planConfirmation.body}
+		action={planConfirmation.action}
+		denyAction={planConfirmation.deny_action}
+		on:resolve={(event) => {
+			resolvePlanConfirmation(event.detail.id, event.detail.approved);
+		}}
+	/>
+{/if}
 
 <div
 	class="{embedded
