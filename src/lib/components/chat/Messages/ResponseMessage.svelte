@@ -748,8 +748,10 @@
 												url={file.url}
 												name={file.name}
 												type={file.type}
+												displayType={file.display_type}
 												size={file?.size}
-												small={true}
+												small={file.display_type !== 'doc'}
+												downloadable={file.display_type === 'doc'}
 											/>
 										{/if}
 									</div>

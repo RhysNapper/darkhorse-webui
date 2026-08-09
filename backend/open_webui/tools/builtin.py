@@ -9,12 +9,14 @@ IMPORTANT: DO NOT IMPORT THIS MODULE DIRECTLY IN OTHER PARTS OF THE CODEBASE.
 from open_webui.tools.knowledge_fs import kb_exec  # noqa: F401 — re-exported
 
 import asyncio
+import io
 import json
 import logging
+import mimetypes
 import time
 from typing import Literal, Optional
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, UploadFile
 
 from open_webui.config import RAG_EMBEDDING_QUERY_PREFIX
 from open_webui.env import (
@@ -32,6 +34,7 @@ from open_webui.models.notes import Notes
 from open_webui.models.users import UserModel
 from open_webui.retrieval.utils import get_content_from_url
 from open_webui.retrieval.vector.async_client import ASYNC_VECTOR_DB_CLIENT
+from open_webui.routers.files import upload_file_handler
 from open_webui.routers.images import (
     CreateImageForm,
     EditImageForm,
@@ -486,6 +489,152 @@ async def edit_image(
     except Exception as e:
         log.exception(f'edit_image error: {e}')
         return json.dumps({'error': str(e)})
+
+
+# DARKHORSE:ARTIFACT-START
+MAX_ARTIFACT_CONTENT_BYTES = 5 * 1024 * 1024
+ARTIFACT_MIME_TYPES = {
+    '.csv': 'text/csv',
+    '.html': 'text/html',
+    '.json': 'application/json',
+    '.md': 'text/markdown',
+    '.py': 'text/x-python',
+    '.txt': 'text/plain',
+    '.yaml': 'application/x-yaml',
+    '.yml': 'application/x-yaml',
+}
+
+
+def _prepare_artifact(filename, content, mime_type):
+    if not isinstance(filename, str) or not filename.strip():
+        return None, 'Artifact filename is required.'
+
+    filename = filename.strip()
+    if '\x00' in filename or '/' in filename or '\\' in filename or '..' in filename:
+        return None, 'Artifact filename must not contain paths or traversal.'
+
+    if not isinstance(content, str):
+        return None, 'Artifact content must be text.'
+
+    try:
+        content_bytes = content.encode('utf-8')
+    except Exception as e:
+        log.warning(f'write_artifact could not encode content: {e}')
+        return None, 'Artifact content could not be encoded.'
+
+    if len(content_bytes) > MAX_ARTIFACT_CONTENT_BYTES:
+        return None, 'Artifact content exceeds the 5 MiB limit.'
+
+    suffix = '.' + filename.rsplit('.', 1)[1].lower() if '.' in filename else ''
+    content_type = mime_type.strip() if isinstance(mime_type, str) else ''
+    content_type = content_type or ARTIFACT_MIME_TYPES.get(suffix) or mimetypes.guess_type(filename)[0]
+    return (filename, content_bytes, content_type or 'text/plain'), None
+
+
+async def write_artifact(
+    filename: str,
+    content: str,
+    mime_type: str = '',
+    __request__=None,
+    __user__=None,
+    __metadata__=None,
+    __chat_id__=None,
+    __message_id__=None,
+    __event_emitter__=None,
+) -> str:
+    """
+    Create a downloadable document that is displayed to the user as a file card.
+
+    :param filename: A plain filename such as report.md; paths and traversal are rejected.
+    :param content: UTF-8 text to write, limited to 5 MiB.
+    :param mime_type: Optional MIME type. Common document extensions are inferred automatically.
+    :return: Confirmation that the document is already visible in the chat, or an error message.
+    """
+    if __request__ is None:
+        return json.dumps({'error': 'Request context not available'})
+
+    artifact, error = _prepare_artifact(filename, content, mime_type)
+    if error:
+        return json.dumps({'error': error})
+
+    filename, content_bytes, content_type = artifact
+
+    try:
+        user = UserModel(**__user__) if __user__ else None
+        if user is None:
+            return json.dumps({'error': 'User context not available.'})
+
+        file_item = await upload_file_handler(
+            __request__,
+            file=UploadFile(
+                file=io.BytesIO(content_bytes),
+                filename=filename,
+                headers={'content-type': content_type},
+            ),
+            metadata={'source': 'write_artifact'},
+            process=False,
+            user=user,
+        )
+        file_data = file_item.model_dump() if hasattr(file_item, 'model_dump') else file_item
+        if not isinstance(file_data, dict) or not file_data.get('id'):
+            return json.dumps({'error': 'Artifact registration failed.'})
+
+        artifact_files = [
+            {
+                'id': file_data['id'],
+                'type': 'file',
+                'url': file_data['id'],
+                'name': file_data.get('filename') or filename,
+                'size': len(content_bytes),
+                'content_type': content_type,
+                'display_type': 'doc',
+            }
+        ]
+
+        if is_saved_chat_id(__chat_id__) and __message_id__:
+            db_files = await Chats.add_message_files_by_id_and_message_id(
+                __chat_id__,
+                __message_id__,
+                artifact_files,
+            )
+            if db_files is not None:
+                artifact_files = db_files
+
+        if __event_emitter__:
+            await __event_emitter__(
+                {
+                    'type': 'chat:message:files',
+                    'data': {
+                        'files': artifact_files,
+                    },
+                }
+            )
+            return json.dumps(
+                {
+                    'status': 'success',
+                    'message': (
+                        'The file has been successfully created and is already visible to the user in the chat. '
+                        'Do not paste the file contents into the reply; just acknowledge that it has been created.'
+                    ),
+                    'file': artifact_files[0],
+                },
+                ensure_ascii=False,
+            )
+
+        return json.dumps(
+            {
+                'status': 'success',
+                'message': 'The file has been successfully created.',
+                'file': artifact_files[0],
+            },
+            ensure_ascii=False,
+        )
+    except Exception as e:
+        log.exception(f'write_artifact error: {e}')
+        return json.dumps({'error': str(e)})
+
+
+# DARKHORSE:ARTIFACT-END
 
 
 # =============================================================================
