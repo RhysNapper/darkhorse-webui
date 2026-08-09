@@ -2397,6 +2397,14 @@ async def process_chat_payload(request, form_data, user, metadata, model):
 
     event_emitter = await get_event_emitter(metadata)
     event_caller = await get_event_call(metadata)
+    subagent_status_forwarder = metadata.get('subagent_status_forwarder')
+    if event_emitter and callable(subagent_status_forwarder):
+        try:
+            from open_webui.utils.subagents import tee_subagent_event_emitter
+
+            event_emitter = tee_subagent_event_emitter(event_emitter, subagent_status_forwarder)
+        except Exception:
+            log.exception('Unable to attach subagent status forwarding')
 
     extra_params = {
         '__event_emitter__': event_emitter,

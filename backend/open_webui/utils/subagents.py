@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import time
 from datetime import timedelta
 from uuid import uuid4
@@ -42,6 +43,187 @@ _background_active: set[str] = set()
 _background_lock = asyncio.Lock()
 _foreground_semaphore: asyncio.Semaphore | None = None
 _parent_locks: dict[str, asyncio.Lock] = {}
+_active_delegations: dict[str, dict] = {}
+log = logging.getLogger(__name__)
+
+
+async def _get_parent_event_emitter(user_id: str, chat_id: str, message_id: str | None):
+    if not user_id or not chat_id or not message_id:
+        return None
+
+    try:
+        from open_webui.socket.main import get_event_emitter
+
+        return await get_event_emitter(
+            {
+                'user_id': user_id,
+                'chat_id': chat_id,
+                'message_id': message_id,
+            }
+        )
+    except Exception:
+        log.exception('Unable to create parent subagent status emitter')
+        return None
+
+
+async def _emit_parent_subagent_status(
+    event_emitter,
+    delegation_id: str,
+    description: str,
+    *,
+    done: bool,
+) -> None:
+    if not event_emitter:
+        return
+
+    try:
+        await event_emitter(
+            {
+                'type': 'status',
+                'data': {
+                    'description': description,
+                    'done': done,
+                    'delegation_id': delegation_id,
+                },
+            }
+        )
+    except Exception:
+        log.exception('Unable to emit parent subagent status for %s', delegation_id)
+
+
+def _subagent_name(task: str) -> str:
+    task = ' '.join(task.split())
+    return task if len(task) <= 60 else f'{task[:59]}…'
+
+
+def _subagent_status_payload(delegation: dict) -> dict:
+    return {
+        'delegation_id': delegation['delegation_id'],
+        'parent_message_id': delegation['parent_message_id'],
+        'name': delegation['name'],
+        'activity': delegation['activity'],
+        'started_at': delegation['started_at'],
+        'ended_at': delegation['ended_at'],
+        'outcome': delegation['outcome'],
+    }
+
+
+async def _emit_subagent_status_snapshot(event_emitter, snapshot: dict) -> None:
+    if not event_emitter:
+        return
+
+    try:
+        await event_emitter({'type': 'subagent:status', 'data': snapshot})
+        await event_emitter(
+            {
+                'type': 'status',
+                'data': {
+                    'description': snapshot['activity'],
+                    'done': snapshot['ended_at'] is not None,
+                    'hidden': True,
+                    'subagent_status': snapshot,
+                },
+            }
+        )
+    except Exception:
+        log.exception('Unable to forward subagent status for %s', snapshot.get('delegation_id'))
+
+
+def _schedule_subagent_status_snapshot(delegation_id: str) -> None:
+    delegation = _active_delegations.get(delegation_id)
+    if not delegation:
+        return
+
+    snapshot = _subagent_status_payload(delegation)
+    previous_task = delegation.get('forward_task')
+
+    async def emit_after_previous() -> None:
+        if previous_task:
+            try:
+                await previous_task
+            except Exception:
+                pass
+        await _emit_subagent_status_snapshot(delegation.get('event_emitter'), snapshot)
+
+    try:
+        task = asyncio.create_task(emit_after_previous())
+        delegation['forward_task'] = task
+        if snapshot['ended_at'] is not None:
+            task.add_done_callback(lambda _: _active_delegations.pop(delegation_id, None))
+    except Exception:
+        log.exception('Unable to schedule subagent status for %s', delegation_id)
+
+
+def _child_event_activity(event_data: dict) -> str | None:
+    if not isinstance(event_data, dict):
+        return None
+
+    event_type = event_data.get('type')
+    data = event_data.get('data')
+    if not isinstance(data, dict):
+        data = {}
+
+    if event_type == 'status':
+        description = data.get('description')
+        if isinstance(description, str) and description.strip():
+            return description.strip()
+        action = data.get('action')
+        if isinstance(action, str) and action.strip():
+            return action.replace('_', ' ').strip().capitalize()
+
+    if isinstance(event_type, str) and event_type.startswith('terminal:'):
+        return 'Running terminal command'
+
+    for tool_call in data.get('tool_calls') or []:
+        if not isinstance(tool_call, dict):
+            continue
+        function = tool_call.get('function') or {}
+        name = function.get('name') or tool_call.get('name')
+        if isinstance(name, str) and name:
+            return f'Calling {name}'
+
+    for output in data.get('output') or []:
+        if not isinstance(output, dict) or output.get('type') != 'function_call':
+            continue
+        function = output.get('function') or {}
+        name = output.get('name') or function.get('name')
+        if isinstance(name, str) and name:
+            return f'Calling {name}'
+
+    return None
+
+
+def _forward_child_event(delegation_id: str, event_data: dict) -> None:
+    try:
+        activity = _child_event_activity(event_data)
+        delegation = _active_delegations.get(delegation_id)
+        if not delegation or not activity or delegation['activity'] == activity or delegation['ended_at'] is not None:
+            return
+        delegation['activity'] = activity
+        _schedule_subagent_status_snapshot(delegation_id)
+    except Exception:
+        log.exception('Unable to process child event for subagent %s', delegation_id)
+
+
+def tee_subagent_event_emitter(event_emitter, forwarder):
+    async def tee(event_data):
+        await event_emitter(event_data)
+        try:
+            forwarder(event_data)
+        except Exception:
+            log.exception('Unable to tee child subagent event')
+
+    return tee
+
+
+def _finish_delegation(delegation_id: str, outcome: str, activity: str) -> None:
+    delegation = _active_delegations.get(delegation_id)
+    if not delegation:
+        return
+    delegation['activity'] = activity
+    delegation['ended_at'] = time.time()
+    delegation['outcome'] = outcome
+    _schedule_subagent_status_snapshot(delegation_id)
 
 
 def _build_request(source: Request, user_id: str, *, internal: bool) -> Request:
@@ -410,6 +592,23 @@ async def delegate(
         prefix = 'background ' if background else ''
         return f'Error: failed to create {prefix}sub-agent: {exc}'
 
+    parent_event_emitter = (
+        await _get_parent_event_emitter(user.id, parent_chat_id, parent_message_id) if background else None
+    )
+    if background:
+        _active_delegations[delegation_id] = {
+            'delegation_id': delegation_id,
+            'parent_chat_id': parent_chat_id,
+            'parent_message_id': parent_message_id,
+            'parent_delegation_id': None,
+            'name': _subagent_name(task),
+            'activity': 'Dispatched',
+            'started_at': time.time(),
+            'ended_at': None,
+            'outcome': None,
+            'event_emitter': parent_event_emitter,
+        }
+
     async def run_reserved() -> dict:
         try:
             child_request = _build_request(request, user.id, internal=True)
@@ -450,6 +649,10 @@ async def delegate(
                 'files': run.get('files') or [],
                 'variables': run.get('variables') or {},
             }
+            if background:
+                form_data['subagent_status_forwarder'] = (
+                    lambda event_data: _forward_child_event(delegation_id, event_data)
+                )
             if run.get('terminal_id'):
                 form_data['terminal_id'] = run['terminal_id']
             if run.get('tool_servers'):
@@ -517,6 +720,26 @@ async def delegate(
             cancelled = True
         except Exception as exc:
             result = {'status': 'error', 'summary': '', 'error': str(exc)}
+
+        result_status = result.get('status', 'completed')
+        outcome = (
+            'success'
+            if result_status == 'completed'
+            else 'cancelled'
+            if result_status == 'interrupted'
+            else 'error'
+        )
+        _finish_delegation(
+            delegation_id,
+            outcome,
+            'Completed' if outcome == 'success' else 'Cancelled' if outcome == 'cancelled' else 'Failed',
+        )
+        await _emit_parent_subagent_status(
+            parent_event_emitter,
+            delegation_id,
+            f'Background sub-agent {result_status}: {task[:60]}',
+            done=True,
+        )
 
         duration = f'{time.time() - started_at:.1f}s'
         lines = [
@@ -642,11 +865,19 @@ async def delegate(
         if background:
             async with _background_lock:
                 _background_active.discard(delegation_id)
+            _active_delegations.pop(delegation_id, None)
         elif foreground_semaphore:
             foreground_semaphore.release()
         return f'Error: {exc}'
 
     if background:
+        _schedule_subagent_status_snapshot(delegation_id)
+        await _emit_parent_subagent_status(
+            parent_event_emitter,
+            delegation_id,
+            f'Background sub-agent dispatched: {task[:60]}',
+            done=False,
+        )
         return json.dumps(
             {
                 'status': 'dispatched',

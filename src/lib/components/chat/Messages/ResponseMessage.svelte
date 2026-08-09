@@ -65,6 +65,7 @@
 	import FullHeightIframe from '$lib/components/common/FullHeightIframe.svelte';
 	import OutputEditView from './OutputEditView.svelte';
 	import { getOutputText, replaceOutputMessageText, type OutputItem } from './structuredOutput';
+	import SubagentPanel from './SubagentPanel.svelte'; // darkhorse:j2
 
 	interface MessageType {
 		id: string;
@@ -80,7 +81,17 @@
 			description: string;
 			urls?: string[];
 			query?: string;
+			subagent_status?: {
+				delegation_id: string;
+				parent_message_id: string;
+				name: string;
+				activity: string;
+				started_at: number;
+				ended_at: number | null;
+				outcome: 'success' | 'error' | 'cancelled' | null;
+			};
 		}[];
+		subagentStatuses?: Record<string, any>;
 		status?: {
 			done: boolean;
 			action: string;
@@ -732,6 +743,12 @@
 						{#if model?.info?.meta?.capabilities?.status_updates ?? true}
 							<StatusHistory statusHistory={message?.statusHistory} />
 						{/if}
+						<!-- DARKHORSE:SUBAGENT-PANEL-START -->
+						<SubagentPanel
+							statusHistory={message?.statusHistory}
+							subagentStatuses={message?.subagentStatuses}
+						/>
+						<!-- DARKHORSE:SUBAGENT-PANEL-END -->
 
 						{#if message?.files && message.files?.filter( (f) => ['image', 'file'].includes(f.type) ).length > 0}
 							<div
