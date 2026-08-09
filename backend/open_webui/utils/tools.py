@@ -102,6 +102,7 @@ from open_webui.tools.builtin import (
     view_skill,
     write_note,
     propose_plan,  # darkhorse:plan
+    write_artifact,  # darkhorse:artifact
 )
 from open_webui.utils.access_control import has_access, has_connection_access, has_permission
 from open_webui.utils.headers import get_custom_headers, include_user_info_headers
@@ -596,6 +597,13 @@ async def get_builtin_tools(
         and await has_user_chat_permission('file_upload')
     ):
         builtin_functions.extend([list_chat_files, query_chat_files, grep_chat_files, view_file])
+
+    if (
+        is_builtin_tool_enabled('files')
+        and get_model_capability('file_upload')
+        and await has_user_chat_permission('file_upload')
+    ):
+        builtin_functions.append(write_artifact)  # darkhorse:artifact
 
     # Knowledge base tools - conditional injection based on model knowledge
     # If model has attached knowledge (any type), only provide query_knowledge_files

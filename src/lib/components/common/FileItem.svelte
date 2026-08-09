@@ -10,6 +10,7 @@
 	import Spinner from './Spinner.svelte';
 	import Tooltip from './Tooltip.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
+	import Download from '$lib/components/icons/Download.svelte';
 
 	const i18n = getContext('i18n');
 	const dispatch = createEventDispatcher();
@@ -20,6 +21,7 @@
 	export let url: string | null = null;
 
 	export let dismissible = false;
+	export let downloadable = false;
 	export let modal = false;
 	export let loading = false;
 
@@ -30,6 +32,7 @@
 	export let name: string;
 	export let type: string;
 	export let size: number;
+	export let displayType: string | null = null;
 
 	import DocumentPage from '../icons/DocumentPage.svelte';
 	import Database from '../icons/Database.svelte';
@@ -37,6 +40,7 @@
 	import ChatBubble from '../icons/ChatBubble.svelte';
 	import Folder from '../icons/Folder.svelte';
 	let showModal = false;
+	let resolvedDisplayType: string;
 
 	const decodeString = (str: string) => {
 		try {
@@ -45,6 +49,20 @@
 			return str;
 		}
 	};
+
+	const getDownloadUrl = (fileUrl: string | null) => {
+		if (!fileUrl) {
+			return null;
+		}
+
+		if (fileUrl.startsWith('http')) {
+			return fileUrl.endsWith('/content') ? fileUrl : `${fileUrl}/content`;
+		}
+
+		return `${WEBUI_API_BASE_URL}/files/${fileUrl}/content`;
+	};
+
+	$: resolvedDisplayType = displayType ?? type;
 </script>
 
 {#if item}
@@ -145,17 +163,17 @@
 					? 'text-gray-800 dark:text-gray-100'
 					: 'text-gray-500'}"
 			>
-				{#if type === 'file'}
-					{$i18n.t('File')}
-				{:else if type === 'note'}
-					{$i18n.t('Note')}
-				{:else if type === 'doc'}
-					{$i18n.t('Document')}
-				{:else if type === 'collection'}
-					{$i18n.t('Collection')}
-				{:else}
-					<span class=" capitalize line-clamp-1">{type}</span>
-				{/if}
+					{#if resolvedDisplayType === 'file'}
+						{$i18n.t('File')}
+					{:else if resolvedDisplayType === 'note'}
+						{$i18n.t('Note')}
+					{:else if resolvedDisplayType === 'doc'}
+						{$i18n.t('Document')}
+					{:else if resolvedDisplayType === 'collection'}
+						{$i18n.t('Collection')}
+					{:else}
+						<span class=" capitalize line-clamp-1">{resolvedDisplayType}</span>
+					{/if}
 				{#if size}
 					<span class="capitalize">{formatFileSize(size)}</span>
 				{/if}
@@ -173,6 +191,20 @@
 					{/if}
 				</div>
 			</div>
+		</Tooltip>
+	{/if}
+
+	{#if downloadable && getDownloadUrl(url)}
+		<Tooltip content={$i18n.t('Download')} placement="top">
+			<a
+				aria-label={$i18n.t('Download')}
+				class="p-1 shrink-0 text-gray-500 hover:text-black dark:text-gray-400 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-full transition"
+				href={getDownloadUrl(url)}
+				download={decodeString(name)}
+				on:click|stopPropagation
+			>
+				<Download />
+			</a>
 		</Tooltip>
 	{/if}
 
