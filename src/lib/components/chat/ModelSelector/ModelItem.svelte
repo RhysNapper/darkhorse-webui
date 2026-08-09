@@ -33,6 +33,33 @@
 
 	export let onClick: () => void = () => {};
 
+	const getModelDisplayName = (modelId: string, fallback = modelId) => {
+		if (!modelId.startsWith('orchestrator/')) {
+			return fallback;
+		}
+
+		const laneNames: Record<string, string> = {
+			ocr: 'OCR',
+			'code-alt': 'Code (alt)'
+		};
+		const lane = modelId
+			.split('/')
+			.slice(1)
+			.map((segment) => {
+				if (segment in laneNames) {
+					return laneNames[segment];
+				}
+
+				return segment
+					.split(/[-_]/)
+					.map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+					.join(' ');
+			})
+			.join(' / ');
+
+		return lane ? `Orchestrator · ${lane}` : 'Orchestrator';
+	};
+
 	const copyLinkHandler = async (model) => {
 		const baseUrl = window.location.origin;
 		const res = await copyToClipboard(`${baseUrl}/?model=${encodeURIComponent(model.id)}`);
@@ -46,12 +73,13 @@
 
 	let showMenu = false;
 	$: isSelected = compareEnabled ? selectedValues.includes(item.value) : value === item.value;
+	$: displayName = getModelDisplayName(item?.value ?? item?.model?.id ?? '', item?.label ?? '');
 </script>
 
 <button
 	role="option"
 	aria-selected={isSelected}
-	aria-label={$i18n.t('Select {{modelName}} model', { modelName: item.label })}
+	aria-label={$i18n.t('Select {{modelName}} model', { modelName: displayName })}
 	class="group/item flex h-8 w-full cursor-pointer select-none items-center rounded-xl px-2 text-left text-[13px] font-normal text-gray-700 outline-hidden transition-colors duration-75 hover:bg-gray-50/40 dark:text-gray-100 dark:hover:bg-gray-800/40 {index ===
 		selectedModelIdx && !compareEnabled
 		? 'bg-gray-50/70 dark:bg-gray-800/60'
@@ -84,7 +112,7 @@
 				<Tooltip content={$user?.role === 'admin' ? (item?.value ?? '') : ''} placement="top-start">
 					<img
 						src={`${WEBUI_API_BASE_URL}/models/model/profile/image?id=${item.model.id}&lang=${$i18n.language}`}
-						alt={$i18n.t('{{modelName}} profile image', { modelName: item.label })}
+						alt={$i18n.t('{{modelName}} profile image', { modelName: displayName })}
 						class="flex size-4 items-center rounded-full"
 						loading="lazy"
 						on:error={(e) => {
@@ -95,9 +123,9 @@
 			</div>
 
 			<div class="flex min-w-0 items-center">
-				<Tooltip content={`${item.label} (${item.value})`} placement="top-start">
+				<Tooltip content={`${displayName} (${item.value})`} placement="top-start">
 					<div class="line-clamp-1">
-						{item.label}
+						{displayName}
 					</div>
 				</Tooltip>
 			</div>

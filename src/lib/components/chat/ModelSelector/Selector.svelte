@@ -43,6 +43,78 @@
 	const i18n = getContext('i18n');
 	const dispatch = createEventDispatcher();
 
+	type ModelSelectorItem = {
+		label: string;
+		value: string;
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		model: any;
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		[key: string]: any;
+	};
+
+	const MODEL_GROUPS = [
+		{ key: 'orchestrator', label: 'Orchestrator' },
+		{ key: 'cloud', label: 'Cloud' },
+		{ key: 'free', label: 'Free' },
+		{ key: 'local', label: 'Local' },
+		{ key: 'other', label: 'Other' }
+	] as const;
+
+	const getModelGroup = (modelId: string) => {
+		const prefix = modelId.split('/')[0];
+		return MODEL_GROUPS.find((group) => group.key === prefix) ?? MODEL_GROUPS.at(-1);
+	};
+
+	const getModelDisplayName = (modelId: string, fallback = modelId) => {
+		if (!modelId.startsWith('orchestrator/')) {
+			return fallback;
+		}
+
+		const laneNames: Record<string, string> = {
+			ocr: 'OCR',
+			'code-alt': 'Code (alt)'
+		};
+		const lane = modelId
+			.split('/')
+			.slice(1)
+			.map((segment) => {
+				if (segment in laneNames) {
+					return laneNames[segment];
+				}
+
+				return segment
+					.split(/[-_]/)
+					.map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+					.join(' ');
+			})
+			.join(' / ');
+
+		return lane ? `Orchestrator · ${lane}` : 'Orchestrator';
+	};
+
+	const groupModels = (modelItems: ModelSelectorItem[]) =>
+		MODEL_GROUPS.map((group) => ({
+			...group,
+			items: modelItems.filter((item) => getModelGroup(item.value)?.key === group.key)
+		})).filter((group) => group.items.length > 0);
+
+	type ModelListRow =
+		| { type: 'heading'; group: (typeof MODEL_GROUPS)[number] }
+		| { type: 'model'; item: ModelSelectorItem; index: number };
+
+	const getModelRows = (modelItems: ModelSelectorItem[]) => {
+		const rows: ModelListRow[] = [];
+
+		groupModels(modelItems).forEach((group) => {
+			rows.push({ type: 'heading', group });
+			group.items.forEach((item) => {
+				rows.push({ type: 'model', item, index: modelItems.indexOf(item) });
+			});
+		});
+
+		return rows;
+	};
+
 	export let id = '';
 	export let value: string | null = '';
 	export let values: string[] | null = null;
@@ -55,13 +127,7 @@
 	export let selectionOnly = false;
 	export let includeHidden = false;
 
-	export let items: {
-		label: string;
-		value: string;
-		model: Model;
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		[key: string]: any;
-	}[] = [];
+	export let items: ModelSelectorItem[] = [];
 
 	export let className = 'w-[20rem]';
 	export let triggerClassName = 'text-lg';
@@ -213,15 +279,15 @@
 
 	let tags = [];
 
-	let selectedModel = '';
+	let selectedModel: ModelSelectorItem | null = null;
 	$: selectedValues = values ?? (value ? [value] : []);
 	$: primaryValue = selectedValues[0] ?? value ?? '';
-	$: selectedModel = items.find((item) => item.value === primaryValue) ?? '';
+	$: selectedModel = items.find((item) => item.value === primaryValue) ?? null;
 	$: selectedCount = selectedValues.filter(Boolean).length;
 	$: triggerLabel = selectedModel
 		? compareEnabled && selectedCount > 1
-			? `${selectedModel.label} +${selectedCount - 1}`
-			: selectedModel.label
+			? `${getModelDisplayName(selectedModel.value, selectedModel.label)} +${selectedCount - 1}`
+			: getModelDisplayName(selectedModel.value, selectedModel.label)
 		: placeholder;
 
 	let searchValue = '';
@@ -234,35 +300,22 @@
 	let ollamaVersion = null;
 	let selectedModelIdx = 0;
 
-	const fuse = new Fuse(
-		items.map((item) => {
-			const _item = {
-				...item,
-				modelName: item.model?.name,
-				tags: (item.model?.tags ?? []).map((tag) => tag.name).join(' '),
-				desc: item.model?.info?.meta?.description
-			};
-			return _item;
-		}),
-		{
-			keys: ['value', 'tags', 'modelName'],
-			threshold: 0.4
-		}
-	);
+	const toSearchItem = (item: ModelSelectorItem) => ({
+		...item,
+		displayName: getModelDisplayName(item.value, item.label),
+		modelName: item.model?.name,
+		tags: (item.model?.tags ?? []).map((tag) => tag.name).join(' '),
+		desc: item.model?.info?.meta?.description
+	});
+
+	const fuse = new Fuse(items.map(toSearchItem), {
+		keys: ['value', 'displayName', 'tags', 'modelName'],
+		threshold: 0.4
+	});
 
 	const updateFuse = () => {
 		if (fuse) {
-			fuse.setCollection(
-				items.map((item) => {
-					const _item = {
-						...item,
-						modelName: item.model?.name,
-						tags: (item.model?.tags ?? []).map((tag) => tag.name).join(' '),
-						desc: item.model?.info?.meta?.description
-					};
-					return _item;
-				})
-			);
+			fuse.setCollection(items.map(toSearchItem));
 		}
 	};
 
@@ -319,6 +372,8 @@
 					})
 	).filter((item) => includeHidden || !(item.model?.info?.meta?.hidden ?? false));
 
+	$: modelRows = getModelRows(filteredItems);
+
 	$: if (
 		selectedTag !== undefined ||
 		selectedConnectionType !== undefined ||
@@ -372,8 +427,13 @@
 			selectedModelIdx = 0;
 		}
 
-		// Set the virtual scroll position so the selected item is rendered and centered
-		const targetScrollTop = Math.max(0, selectedModelIdx * ITEM_HEIGHT - 128 + ITEM_HEIGHT / 2);
+		const selectedRowIdx = modelRows.findIndex(
+			(row) => row.type === 'model' && row.item.value === primaryValue
+		);
+		const targetScrollTop = Math.max(
+			0,
+			(selectedRowIdx >= 0 ? selectedRowIdx : 0) * ITEM_HEIGHT - 128 + ITEM_HEIGHT / 2
+		);
 		listScrollTop = targetScrollTop;
 
 		await tick();
@@ -699,7 +759,7 @@
 
 	$: visibleStart = Math.max(0, Math.floor(listScrollTop / ITEM_HEIGHT) - OVERSCAN);
 	$: visibleEnd = Math.min(
-		filteredItems.length,
+		modelRows.length,
 		Math.ceil((listScrollTop + listViewportHeight) / ITEM_HEIGHT) + OVERSCAN
 	);
 </script>
@@ -888,25 +948,32 @@
 								}}
 							>
 								<div style="height: {visibleStart * ITEM_HEIGHT}px;" />
-								{#each filteredItems.slice(visibleStart, visibleEnd) as item, i (item.value)}
-									{@const index = visibleStart + i}
-									<ModelItem
-										{selectedModelIdx}
-										{item}
-										{index}
-										value={primaryValue}
-										{pinModelHandler}
-										{unloadModelHandler}
-										{deleteModelHandler}
-										{selectionOnly}
-										{compareEnabled}
-										{selectedValues}
-										onClick={() => {
-											selectItem(item, index);
-										}}
-									/>
+								{#each modelRows.slice(visibleStart, visibleEnd) as row (row.type === 'heading' ? row.group.key : row.item.value)}
+									{#if row.type === 'heading'}
+										<div
+											class="flex h-8 items-end px-2 pb-1 text-[11px] font-medium text-gray-500 dark:text-gray-400"
+										>
+											{row.group.label}
+										</div>
+									{:else}
+										<ModelItem
+											{selectedModelIdx}
+											item={row.item}
+											index={row.index}
+											value={primaryValue}
+											{pinModelHandler}
+											{unloadModelHandler}
+											{deleteModelHandler}
+											{selectionOnly}
+											{compareEnabled}
+											{selectedValues}
+											onClick={() => {
+												selectItem(row.item, row.index);
+											}}
+										/>
+									{/if}
 								{/each}
-								<div style="height: {(filteredItems.length - visibleEnd) * ITEM_HEIGHT}px;" />
+								<div style="height: {(modelRows.length - visibleEnd) * ITEM_HEIGHT}px;" />
 							</div>
 						{/if}
 

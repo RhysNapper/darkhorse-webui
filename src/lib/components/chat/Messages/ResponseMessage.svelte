@@ -180,6 +180,54 @@
 	let model = null;
 	$: model = $models.find((m) => m.id === message.model);
 
+	type UsageRecord = Record<string, unknown>;
+
+	const isUsageRecord = (usage: unknown): usage is UsageRecord =>
+		typeof usage === 'object' && usage !== null && !Array.isArray(usage);
+
+	const getModelDisplayName = (modelId: string, fallback = modelId) => {
+		if (!modelId.startsWith('orchestrator/')) {
+			return fallback;
+		}
+
+		const laneNames: Record<string, string> = {
+			ocr: 'OCR',
+			'code-alt': 'Code (alt)'
+		};
+		const lane = modelId
+			.split('/')
+			.slice(1)
+			.map((segment) => {
+				if (segment in laneNames) {
+					return laneNames[segment];
+				}
+
+				return segment
+					.split(/[-_]/)
+					.map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+					.join(' ');
+			})
+			.join(' / ');
+
+		return lane ? `Orchestrator · ${lane}` : 'Orchestrator';
+	};
+
+	const getUsageReceipt = (usage: unknown, requestedModel: string) =>
+		JSON.stringify(
+			{
+				requested_model: requestedModel,
+				...(isUsageRecord(usage) ? usage : { usage })
+			},
+			null,
+			2
+		)
+			.replace(/"([^(")"]+)":/g, '$1:')
+			.slice(1, -1)
+			.split('\n')
+			.map((line) => line.slice(2))
+			.map((line) => (line.endsWith(',') ? line.slice(0, -1) : line))
+			.join('\n');
+
 	$: statusEntries = message?.statusHistory ?? [...(message?.status ? [message?.status] : [])];
 	$: hasVisibleStatus =
 		(model?.info?.meta?.capabilities?.status_updates ?? true) &&
@@ -188,6 +236,7 @@
 	$: visibleResponseContent =
 		getOutputText(message.output) || removeAllDetails(message.content ?? '');
 	$: hasResponseContent = Boolean((message.content ?? '').trim() || message.output?.length);
+	$: responseModelName = getModelDisplayName(message.model, model?.name ?? message.model);
 
 	let edit = false;
 	let editedContent = '';
@@ -669,9 +718,9 @@
 		<div class="flex-auto w-0 pl-1 relative">
 			{#if !compactPreview}
 				<Name>
-					<Tooltip content={model?.name ?? message.model} placement="top-start">
+					<Tooltip content={responseModelName} placement="top-start">
 						<span id="response-message-model-name" class="line-clamp-1 text-black dark:text-white">
-							{model?.name ?? message.model}
+							{responseModelName}
 						</span>
 					</Tooltip>
 				</Name>
@@ -1183,13 +1232,7 @@
 									<Tooltip
 										content={message.usage
 											? `<pre>${sanitizeResponseContent(
-													JSON.stringify(message.usage, null, 2)
-														.replace(/"([^(")"]+)":/g, '$1:')
-														.slice(1, -1)
-														.split('\n')
-														.map((line) => line.slice(2))
-														.map((line) => (line.endsWith(',') ? line.slice(0, -1) : line))
-														.join('\n')
+													getUsageReceipt(message.usage, message.model)
 												)}</pre>`
 											: ''}
 										placement="bottom"
