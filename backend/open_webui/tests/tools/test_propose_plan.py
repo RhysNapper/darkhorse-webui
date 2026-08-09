@@ -46,8 +46,8 @@ async def test_propose_plan_approves_and_persists_resolution(durable_chat):
         'Build report',
         '- **Research** Gather sources',
         __event_call__=event_call,
-        __chat_id='chat-1',
-        __message_id='message-1',
+        __chat_id__='chat-1',
+        __message_id__='message-1',
     )
 
     assert result == 'Plan approved. Proceed with the plan now.'
@@ -77,8 +77,8 @@ async def test_propose_plan_denial_requires_plain_text_revision_request(durable_
         'Build report',
         '- **Research** Gather sources',
         __event_call__=event_call,
-        __chat_id='chat-1',
-        __message_id='message-1',
+        __chat_id__='chat-1',
+        __message_id__='message-1',
     )
 
     assert 'Ask the user in plain text' in result
@@ -100,8 +100,8 @@ async def test_propose_plan_event_error_fails_open(durable_chat):
         'Build report',
         '- **Research** Gather sources',
         __event_call__=event_call,
-        __chat_id='chat-1',
-        __message_id='message-1',
+        __chat_id__='chat-1',
+        __message_id__='message-1',
     )
 
     assert result == 'Plan approval is unavailable. Proceed with the plan without waiting for approval.'
@@ -122,8 +122,8 @@ async def test_propose_plan_timeout_fails_open(durable_chat, monkeypatch):
         'Build report',
         '- **Research** Gather sources',
         __event_call__=never_returns,
-        __chat_id='chat-1',
-        __message_id='message-1',
+        __chat_id__='chat-1',
+        __message_id__='message-1',
     )
 
     assert result == 'Plan approval timed out. Proceed with the plan without waiting for approval.'
@@ -138,8 +138,8 @@ async def test_propose_plan_without_event_call_has_no_persistence_side_effect(du
         'Build report',
         '- **Research** Gather sources',
         __event_call__=None,
-        __chat_id='chat-1',
-        __message_id='message-1',
+        __chat_id__='chat-1',
+        __message_id__='message-1',
     )
 
     assert result == 'Plan approval is unavailable. Proceed with the plan without waiting for approval.'
@@ -174,8 +174,8 @@ async def test_propose_plan_does_not_overwrite_an_already_resolved_matching_id(d
         'Replacement plan',
         '- **Replacement** Must not overwrite',
         __event_call__=event_call,
-        __chat_id='chat-1',
-        __message_id='message-1',
+        __chat_id__='chat-1',
+        __message_id__='message-1',
     )
 
     assert result == 'Plan approved. Proceed with the plan now.'
