@@ -65,7 +65,13 @@
 		return MODEL_GROUPS.find((group) => group.key === prefix) ?? MODEL_GROUPS.at(-1);
 	};
 
+	const isOrchestratorLane = (value: string) => value.startsWith('orchestrator/');
+
 	const getModelDisplayName = (modelId: string, fallback = modelId) => {
+		if (modelId === 'orchestrator') {
+			return 'Orchestrator';
+		}
+
 		if (!modelId.startsWith('orchestrator/')) {
 			return fallback;
 		}
@@ -370,7 +376,9 @@
 							return item.model?.direct;
 						}
 					})
-	).filter((item) => includeHidden || !(item.model?.info?.meta?.hidden ?? false));
+	)
+		.filter((item) => includeHidden || !(item.model?.info?.meta?.hidden ?? false))
+		.filter((item) => includeHidden || searchValue || !isOrchestratorLane(item.value));
 
 	$: modelRows = getModelRows(filteredItems);
 
