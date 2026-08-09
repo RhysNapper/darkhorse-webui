@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import time
 from datetime import timedelta
 from uuid import uuid4
@@ -42,6 +43,51 @@ _background_active: set[str] = set()
 _background_lock = asyncio.Lock()
 _foreground_semaphore: asyncio.Semaphore | None = None
 _parent_locks: dict[str, asyncio.Lock] = {}
+log = logging.getLogger(__name__)
+
+
+async def _get_parent_event_emitter(user_id: str, chat_id: str, message_id: str | None):
+    if not user_id or not chat_id or not message_id:
+        return None
+
+    try:
+        from open_webui.socket.main import get_event_emitter
+
+        return await get_event_emitter(
+            {
+                'user_id': user_id,
+                'chat_id': chat_id,
+                'message_id': message_id,
+            }
+        )
+    except Exception:
+        log.exception('Unable to create parent subagent status emitter')
+        return None
+
+
+async def _emit_parent_subagent_status(
+    event_emitter,
+    delegation_id: str,
+    description: str,
+    *,
+    done: bool,
+) -> None:
+    if not event_emitter:
+        return
+
+    try:
+        await event_emitter(
+            {
+                'type': 'status',
+                'data': {
+                    'description': description,
+                    'done': done,
+                    'delegation_id': delegation_id,
+                },
+            }
+        )
+    except Exception:
+        log.exception('Unable to emit parent subagent status for %s', delegation_id)
 
 
 def _build_request(source: Request, user_id: str, *, internal: bool) -> Request:
@@ -410,6 +456,10 @@ async def delegate(
         prefix = 'background ' if background else ''
         return f'Error: failed to create {prefix}sub-agent: {exc}'
 
+    parent_event_emitter = (
+        await _get_parent_event_emitter(user.id, parent_chat_id, parent_message_id) if background else None
+    )
+
     async def run_reserved() -> dict:
         try:
             child_request = _build_request(request, user.id, internal=True)
@@ -517,6 +567,14 @@ async def delegate(
             cancelled = True
         except Exception as exc:
             result = {'status': 'error', 'summary': '', 'error': str(exc)}
+
+        result_status = result.get('status', 'completed')
+        await _emit_parent_subagent_status(
+            parent_event_emitter,
+            delegation_id,
+            f'Background sub-agent {result_status}: {task[:60]}',
+            done=True,
+        )
 
         duration = f'{time.time() - started_at:.1f}s'
         lines = [
@@ -647,6 +705,12 @@ async def delegate(
         return f'Error: {exc}'
 
     if background:
+        await _emit_parent_subagent_status(
+            parent_event_emitter,
+            delegation_id,
+            f'Background sub-agent dispatched: {task[:60]}',
+            done=False,
+        )
         return json.dumps(
             {
                 'status': 'dispatched',
