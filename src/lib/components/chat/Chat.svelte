@@ -1091,6 +1091,21 @@
 					} else {
 						toast.info(toastContent);
 					}
+				// DARKHORSE:SUBAGENT-START
+				} else if (type === 'subagent:status') {
+					if (data?.delegation_id) {
+						const existing = message.subagentStatuses?.[data.delegation_id];
+						if (existing?.ended_at == null || data?.ended_at != null) {
+							message.subagentStatuses = {
+								...(message.subagentStatuses ?? {}),
+								[data.delegation_id]: {
+									...existing,
+									...data
+								}
+							};
+						}
+					}
+				// DARKHORSE:SUBAGENT-END
 				} else if (type === 'confirmation') {
 					eventCallback = cb;
 
