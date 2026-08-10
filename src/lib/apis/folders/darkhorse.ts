@@ -124,7 +124,7 @@ export async function startFolderChat(
 		const chosenModel =
 			model?.trim() ||
 			folder?.data?.model_ids?.[0] ||
-			'cloud/gemini-flash';
+			'orchestrator';
 
 		const now = Math.floor(Date.now() / 1000);
 		const userMessageId = crypto.randomUUID();
