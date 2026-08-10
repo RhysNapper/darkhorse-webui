@@ -169,7 +169,7 @@
 	let planEventCallback = null;
 	let resolvedPlanIds = new Set();
 
-	const showPendingPlanApproval = (approval) => {
+	const showPendingPlanApproval = (approval, { detached = false } = {}) => {
 		if (!approval?.id || approval.resolved === true || resolvedPlanIds.has(approval.id)) {
 			return;
 		}
@@ -179,7 +179,10 @@
 			title: approval.title ?? '',
 			body: approval.body ?? '',
 			action: approval.action,
-			deny_action: approval.deny_action
+			deny_action: approval.deny_action,
+			// Rehydrated after a reload: the socket call that is waiting on this answer was
+			// bound to the previous session id, so no click here can ever reach the backend.
+			detached
 		};
 	};
 
@@ -189,7 +192,7 @@
 			.filter((approval) => approval?.id && approval.resolved !== true)
 			.sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
 
-		showPendingPlanApproval(pendingApprovals.at(-1));
+		showPendingPlanApproval(pendingApprovals.at(-1), { detached: true });
 	};
 
 	const resolvePlanConfirmation = async (id, approved) => {
@@ -200,6 +203,7 @@
 		resolvedPlanIds.add(id);
 
 		const callback = planEventCallback;
+		const detached = planConfirmation?.detached === true || !callback;
 		planEventCallback = null;
 		planConfirmation = null;
 
@@ -219,8 +223,10 @@
 		}
 
 		approval.resolved = true;
-		approval.approved = approved;
-		approval.outcome = approved ? 'approved' : 'denied';
+		// With no live callback the answer never reached the backend, so record it as
+		// expired rather than claiming an approval the model never saw.
+		approval.approved = detached ? null : approved;
+		approval.outcome = detached ? 'expired' : approved ? 'approved' : 'denied';
 		approval.resolved_at = Math.floor(Date.now() / 1000);
 		history = history;
 
@@ -3900,6 +3906,7 @@
 		body={planConfirmation.body}
 		action={planConfirmation.action}
 		denyAction={planConfirmation.deny_action}
+		detached={planConfirmation.detached === true}
 		on:resolve={(event) => {
 			resolvePlanConfirmation(event.detail.id, event.detail.approved);
 		}}

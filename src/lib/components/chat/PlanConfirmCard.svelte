@@ -12,11 +12,13 @@
 	export let body = '';
 	export let action = '';
 	export let denyAction = '';
+	export let detached = false;
 
 	let resolved = false;
 
 	const resolve = (approved: boolean) => {
 		if (resolved) return;
+		if (detached && approved) return;
 
 		resolved = true;
 		dispatch('resolve', { id, approved });
@@ -24,6 +26,7 @@
 
 	const handleKeydown = (event: KeyboardEvent) => {
 		if (!(event.ctrlKey || event.metaKey)) return;
+		if (detached && event.key === 'Enter') return;
 
 		if (event.key === 'Enter') {
 			event.preventDefault();
@@ -73,23 +76,42 @@
 			<Markdown id={`plan-${id}`} content={body} />
 		</div>
 
-		<div class="flex justify-end gap-2 border-t border-gray-100 px-5 py-4 dark:border-gray-800">
-			<button
-				type="button"
-				class="inline-flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1.5 text-sm font-normal text-gray-800 transition hover:bg-gray-200 dark:bg-gray-850 dark:text-white dark:hover:bg-gray-800"
-				on:click={() => resolve(false)}
+		{#if detached}
+			<div
+				class="flex flex-col gap-3 border-t border-gray-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800"
 			>
-				<span>{$i18n.t(denyAction)}</span>
-				<span class="text-xs text-gray-400 dark:text-gray-500">^Esc</span>
-			</button>
-			<button
-				type="button"
-				class="inline-flex items-center gap-2 rounded-full bg-gray-900 px-3 py-1.5 text-sm font-normal text-gray-100 transition hover:bg-gray-900/90 dark:bg-gray-100 dark:text-gray-800 dark:hover:bg-gray-100/90"
-				on:click={() => resolve(true)}
-			>
-				<span>{$i18n.t(action)}</span>
-				<span class="text-xs text-gray-300 dark:text-gray-500">^Enter</span>
-			</button>
-		</div>
+				<div class="text-xs text-gray-500 dark:text-gray-400">
+					{$i18n.t(
+						'This plan can no longer be approved because the page reloaded. Send a new message to continue.'
+					)}
+				</div>
+				<button
+					type="button"
+					class="shrink-0 self-end rounded-full bg-gray-100 px-3 py-1.5 text-sm font-normal text-gray-800 transition hover:bg-gray-200 sm:self-auto dark:bg-gray-850 dark:text-white dark:hover:bg-gray-800"
+					on:click={() => resolve(false)}
+				>
+					{$i18n.t('Dismiss')}
+				</button>
+			</div>
+		{:else}
+			<div class="flex justify-end gap-2 border-t border-gray-100 px-5 py-4 dark:border-gray-800">
+				<button
+					type="button"
+					class="inline-flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1.5 text-sm font-normal text-gray-800 transition hover:bg-gray-200 dark:bg-gray-850 dark:text-white dark:hover:bg-gray-800"
+					on:click={() => resolve(false)}
+				>
+					<span>{$i18n.t(denyAction)}</span>
+					<span class="text-xs text-gray-400 dark:text-gray-500">^Esc</span>
+				</button>
+				<button
+					type="button"
+					class="inline-flex items-center gap-2 rounded-full bg-gray-900 px-3 py-1.5 text-sm font-normal text-gray-100 transition hover:bg-gray-900/90 dark:bg-gray-100 dark:text-gray-800 dark:hover:bg-gray-100/90"
+					on:click={() => resolve(true)}
+				>
+					<span>{$i18n.t(action)}</span>
+					<span class="text-xs text-gray-300 dark:text-gray-500">^Enter</span>
+				</button>
+			</div>
+		{/if}
 	</div>
 </div>

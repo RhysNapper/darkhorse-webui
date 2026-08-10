@@ -1797,7 +1797,7 @@ async def propose_plan(
         return 'Plan approval is unavailable. Proceed with the plan without waiting for approval.'
 
     configured_timeout = WEBSOCKET_EVENT_CALLER_TIMEOUT
-    timeout = configured_timeout if isinstance(configured_timeout, (int, float)) and configured_timeout > 0 else 900
+    timeout = configured_timeout if isinstance(configured_timeout, (int, float)) and configured_timeout > 0 else 600
 
     await persist_approval(resolved=False)
 

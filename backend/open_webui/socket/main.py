@@ -103,6 +103,7 @@ else:
 # Timeout duration in seconds
 TIMEOUT_DURATION = 3
 SESSION_POOL_TIMEOUT = 120  # seconds without heartbeat before session is reaped
+SESSION_LIVENESS_POLL_INTERVAL = 3  # seconds between liveness polls during a blocking event call
 
 # Dictionary to maintain the user pool
 
@@ -1107,8 +1108,19 @@ async def get_event_call(request_info):
             log.warning(f'Event caller: session {session_id} not owned by requesting user or disconnected')
             return {'error': 'Client session disconnected.'}
 
-        try:
-            return await sio.call(
+        async def __await_session_loss__():
+            # A page reload gives the browser a new session id, so the response to this
+            # call can never arrive. Poll for that and abort in seconds instead of
+            # blocking for the full caller timeout. Compare by value, not identity:
+            # SESSION_POOL may be Redis-backed and return a fresh dict on every get.
+            while True:
+                await asyncio.sleep(SESSION_LIVENESS_POLL_INTERVAL)
+                current = SESSION_POOL.get(session_id)
+                if current is None or current.get('id') != request_info.get('user_id'):
+                    return
+
+        call_task = asyncio.create_task(
+            sio.call(
                 'events',
                 {
                     'chat_id': request_info.get('chat_id', None),
@@ -1118,6 +1130,17 @@ async def get_event_call(request_info):
                 to=session_id,
                 timeout=WEBSOCKET_EVENT_CALLER_TIMEOUT,
             )
+        )
+        loss_task = asyncio.create_task(__await_session_loss__())
+
+        try:
+            done, _ = await asyncio.wait({call_task, loss_task}, return_when=asyncio.FIRST_COMPLETED)
+
+            if call_task not in done:
+                log.warning(f'Event caller: session {session_id} disconnected while awaiting a response')
+                return {'error': 'Client session disconnected.'}
+
+            return call_task.result()
         except TimeoutError:
             log.warning(f'Event caller timed out for session {session_id}')
             if SESSION_POOL.get(session_id) == session:
@@ -1126,6 +1149,10 @@ async def get_event_call(request_info):
                 except KeyError:
                     pass
             return {'error': 'Event call timed out. The browser tab may be inactive or closed.'}
+        finally:
+            for task in (call_task, loss_task):
+                if not task.done():
+                    task.cancel()
 
     if 'session_id' in request_info and 'chat_id' in request_info and 'message_id' in request_info:
         return __event_caller__
