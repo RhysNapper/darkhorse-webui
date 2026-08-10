@@ -121,6 +121,7 @@
 	import EmbeddedChatHistoryDropdown from './EmbeddedChatHistoryDropdown.svelte';
 	import InputVariablesModal from './MessageInput/InputVariablesModal.svelte';
 	import PlanConfirmCard from './PlanConfirmCard.svelte'; // darkhorse:j1
+	import { dropPersistedSubagentStatuses } from './Messages/subagentStatus'; // darkhorse:j2
 
 	export let chatIdProp = '';
 	export let embedded = false;
@@ -2143,6 +2144,15 @@
 				// Sanitize history: repair orphaned references and structurally-malformed
 				// nodes from failed regenerations (#24424, #24157, #20474)
 				sanitizeHistory(history);
+
+				// DARKHORSE:SUBAGENT-START
+				// subagentStatuses is a page-session liveness signal, but it rides along in the
+				// persisted history. Restoring it would make rows from a dead process look live
+				// and tick a fake timer. The durable record is statusHistory; drop the live copy
+				// on load so only events received in THIS session count as live. A genuinely
+				// still-running sub-agent repopulates it on its next event.
+				dropPersistedSubagentStatuses(history);
+				// DARKHORSE:SUBAGENT-END
 
 				planConfirmation = null;
 				planEventCallback = null;
