@@ -213,3 +213,155 @@ async def test_finish_delegation_status_persistence_failure_is_fail_open(caplog)
 
     assert 'Unable to forward subagent status for deleg_test' in caplog.text
     assert 'deleg_test' not in subagents._active_delegations
+
+
+@pytest.mark.asyncio
+async def test_concurrent_snapshots_for_one_parent_message_do_not_interleave():
+    """Two siblings settling at once must not overlap the read-modify-write."""
+    order = []
+
+    async def slow_event_emitter(event):
+        delegation_id = (event.get('data') or {}).get('delegation_id') or (
+            (event.get('data') or {}).get('subagent_status') or {}
+        ).get('delegation_id')
+        order.append(f'enter:{delegation_id}')
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        order.append(f'exit:{delegation_id}')
+
+    def snapshot(delegation_id):
+        return {
+            'delegation_id': delegation_id,
+            'parent_message_id': 'parent_message',
+            'name': delegation_id,
+            'activity': 'Dispatched',
+            'started_at': 1754700000.0,
+            'ended_at': None,
+            'outcome': None,
+        }
+
+    subagents._status_locks.pop('parent_message', None)
+    await asyncio.gather(
+        subagents._emit_subagent_status_snapshot(slow_event_emitter, snapshot('deleg_a')),
+        subagents._emit_subagent_status_snapshot(slow_event_emitter, snapshot('deleg_b')),
+    )
+
+    # Every enter is immediately followed by its own exit -- no interleaving.
+    for index in range(0, len(order), 2):
+        assert order[index].split(':')[1] == order[index + 1].split(':')[1]
+    assert order.count('enter:deleg_a') == 2
+    assert order.count('enter:deleg_b') == 2
+    subagents._status_locks.pop('parent_message', None)
+
+
+@pytest.mark.asyncio
+async def test_snapshots_for_different_parent_messages_run_concurrently():
+    entered = []
+    release = asyncio.Event()
+
+    async def blocking_event_emitter(event):
+        entered.append(1)
+        if len(entered) < 2:
+            await release.wait()
+        else:
+            release.set()
+
+    def snapshot(delegation_id, parent_message_id):
+        return {
+            'delegation_id': delegation_id,
+            'parent_message_id': parent_message_id,
+            'name': delegation_id,
+            'activity': 'Dispatched',
+            'started_at': 1754700000.0,
+            'ended_at': None,
+            'outcome': None,
+        }
+
+    await asyncio.wait_for(
+        asyncio.gather(
+            subagents._emit_subagent_status_snapshot(blocking_event_emitter, snapshot('deleg_a', 'parent_a')),
+            subagents._emit_subagent_status_snapshot(blocking_event_emitter, snapshot('deleg_b', 'parent_b')),
+        ),
+        timeout=2,
+    )
+
+    subagents._status_locks.pop('parent_a', None)
+    subagents._status_locks.pop('parent_b', None)
+
+
+def test_outstanding_summary_reports_zero_when_every_sibling_settled():
+    line = subagents._outstanding_summary_line('chat_none', 'message_none')
+
+    assert 'Outstanding background sub-agents from this turn: 0.' in line
+    assert 'still waiting' in line
+
+
+def test_outstanding_summary_names_the_siblings_still_running():
+    subagents._active_delegations['deleg_still_running'] = {
+        'delegation_id': 'deleg_still_running',
+        'parent_chat_id': 'chat_x',
+        'parent_message_id': 'message_x',
+        'name': 'Research DN100 grades',
+        'activity': 'Dispatched',
+        'started_at': 1754700000.0,
+        'ended_at': None,
+        'outcome': None,
+    }
+    try:
+        line = subagents._outstanding_summary_line('chat_x', 'message_x')
+        assert line == ('Outstanding background sub-agents from this turn: 1 (Research DN100 grades).')
+        # A sibling on another turn must not leak into this count.
+        assert '0.' in subagents._outstanding_summary_line('chat_x', 'other_message')
+    finally:
+        subagents._active_delegations.pop('deleg_still_running', None)
+
+
+@pytest.mark.asyncio
+async def test_finish_delegation_releases_the_parent_status_lock():
+    async def event_emitter(event):
+        return None
+
+    subagents._active_delegations['deleg_lock'] = {
+        'delegation_id': 'deleg_lock',
+        'parent_chat_id': 'chat_lock',
+        'parent_message_id': 'message_lock',
+        'name': 'Inspect the panel',
+        'activity': 'Running',
+        'started_at': 1754700000.0,
+        'ended_at': None,
+        'outcome': None,
+        'event_emitter': event_emitter,
+    }
+
+    await subagents._finish_delegation('deleg_lock', 'success', 'Completed')
+
+    assert 'message_lock' not in subagents._status_locks
+
+
+@pytest.mark.asyncio
+async def test_status_lock_is_retained_while_a_sibling_is_still_running():
+    async def event_emitter(event):
+        return None
+
+    for delegation_id in ('deleg_first', 'deleg_second'):
+        subagents._active_delegations[delegation_id] = {
+            'delegation_id': delegation_id,
+            'parent_chat_id': 'chat_shared',
+            'parent_message_id': 'message_shared',
+            'name': delegation_id,
+            'activity': 'Running',
+            'started_at': 1754700000.0,
+            'ended_at': None,
+            'outcome': None,
+            'event_emitter': event_emitter,
+        }
+
+    try:
+        await subagents._finish_delegation('deleg_first', 'success', 'Completed')
+        assert 'message_shared' in subagents._status_locks
+        await subagents._finish_delegation('deleg_second', 'success', 'Completed')
+        assert 'message_shared' not in subagents._status_locks
+    finally:
+        subagents._active_delegations.pop('deleg_first', None)
+        subagents._active_delegations.pop('deleg_second', None)
+        subagents._status_locks.pop('message_shared', None)

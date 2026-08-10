@@ -44,6 +44,13 @@ _background_lock = asyncio.Lock()
 _foreground_semaphore: asyncio.Semaphore | None = None
 _parent_locks: dict[str, asyncio.Lock] = {}
 _active_delegations: dict[str, dict] = {}
+# DARKHORSE:SUBAGENT-START
+# Persisting a status rewrites the whole parent message back to the chat row, so
+# two snapshots for the same parent message racing each other lose one of the
+# two appends. Serialise per parent message id -- concurrent dispatches of
+# sibling sub-agents are the common case.
+_status_locks: dict[str, asyncio.Lock] = {}
+# DARKHORSE:SUBAGENT-END
 log = logging.getLogger(__name__)
 
 
@@ -108,11 +115,40 @@ def _subagent_status_payload(delegation: dict) -> dict:
     }
 
 
+# DARKHORSE:SUBAGENT-START
+def _status_lock_for(parent_message_id) -> asyncio.Lock | None:
+    if not isinstance(parent_message_id, str) or not parent_message_id:
+        return None
+    try:
+        return _status_locks.setdefault(parent_message_id, asyncio.Lock())
+    except Exception:
+        log.exception('Unable to obtain subagent status lock for %s', parent_message_id)
+        return None
+
+
+def _release_status_lock(parent_message_id) -> None:
+    """Drop a parent message's lock once no delegation still references it."""
+    if not isinstance(parent_message_id, str) or not parent_message_id:
+        return
+    try:
+        if any(d.get('parent_message_id') == parent_message_id for d in _active_delegations.values()):
+            return
+        lock = _status_locks.get(parent_message_id)
+        if lock is None or lock.locked():
+            return
+        _status_locks.pop(parent_message_id, None)
+    except Exception:
+        log.exception('Unable to release subagent status lock for %s', parent_message_id)
+
+
+# DARKHORSE:SUBAGENT-END
+
+
 async def _emit_subagent_status_snapshot(event_emitter, snapshot: dict) -> None:
     if not event_emitter:
         return
 
-    try:
+    async def emit() -> None:
         await event_emitter({'type': 'subagent:status', 'data': snapshot})
         await event_emitter(
             {
@@ -125,6 +161,16 @@ async def _emit_subagent_status_snapshot(event_emitter, snapshot: dict) -> None:
                 },
             }
         )
+
+    try:
+        # DARKHORSE:SUBAGENT-START
+        lock = _status_lock_for(snapshot.get('parent_message_id'))
+        if lock is None:
+            await emit()
+        else:
+            async with lock:
+                await emit()
+        # DARKHORSE:SUBAGENT-END
     except Exception:
         log.exception('Unable to forward subagent status for %s', snapshot.get('delegation_id'))
 
@@ -251,6 +297,47 @@ async def _finish_delegation(delegation_id: str, outcome: str, activity: str) ->
         log.exception('Unable to settle subagent status for %s', delegation_id)
     finally:
         _active_delegations.pop(delegation_id, None)
+        # DARKHORSE:SUBAGENT-START
+        _release_status_lock(delegation.get('parent_message_id'))
+        # DARKHORSE:SUBAGENT-END
+
+
+# DARKHORSE:SUBAGENT-START
+def _outstanding_delegation_names(parent_chat_id, parent_message_id) -> list[str]:
+    """Names of sibling sub-agents on the same parent turn that have not settled.
+
+    Called after the finishing delegation has been removed from the registry, so
+    the result is exactly what the model still has outstanding.
+    """
+    try:
+        return [
+            str(d.get('name') or d.get('delegation_id') or 'unnamed sub-agent')
+            for d in _active_delegations.values()
+            if d.get('parent_chat_id') == parent_chat_id
+            and d.get('parent_message_id') == parent_message_id
+            and d.get('ended_at') is None
+        ]
+    except Exception:
+        log.exception('Unable to compute outstanding sub-agents for %s', parent_message_id)
+        return []
+
+
+def _outstanding_summary_line(parent_chat_id, parent_message_id) -> str:
+    """One authoritative line so the model never has to guess what is still running."""
+    outstanding = _outstanding_delegation_names(parent_chat_id, parent_message_id)
+    if not outstanding:
+        return (
+            'Outstanding background sub-agents from this turn: 0. '
+            'Every sub-agent you dispatched has now reported -- do not tell the '
+            'user you are still waiting on any of them.'
+        )
+    return 'Outstanding background sub-agents from this turn: {count} ({names}).'.format(
+        count=len(outstanding),
+        names='; '.join(outstanding),
+    )
+
+
+# DARKHORSE:SUBAGENT-END
 
 
 async def _run_background_with_timeout(run_reserved, max_duration_seconds: int) -> tuple[dict, bool, str | None]:
@@ -784,6 +871,9 @@ async def delegate(
                 'The original task source is included so you can decide whether '
                 'to use the result or continue without it.'
             ),
+            # DARKHORSE:SUBAGENT-START
+            _outstanding_summary_line(parent_chat_id, parent_message_id),
+            # DARKHORSE:SUBAGENT-END
             '',
             f'Original task: {task}',
         ]
