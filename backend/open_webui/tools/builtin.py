@@ -546,6 +546,11 @@ async def write_artifact(
     """
     Create a downloadable document that is displayed to the user as a file card.
 
+    This is the only way to give the user a file they can see and download.
+    Filesystem tools such as write_file write to a server directory the user
+    cannot browse, so any file that is part of the deliverable must be delivered
+    with this tool, in addition to any on-disk copy needed to run or test it.
+
     :param filename: A plain filename such as report.md; paths and traversal are rejected.
     :param content: UTF-8 text to write, limited to 5 MiB.
     :param mime_type: Optional MIME type. Common document extensions are inferred automatically.
