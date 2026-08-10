@@ -1447,6 +1447,7 @@
 	"Integrations": "扩展功能",
 	"Interface": "界面",
 	"Interface Settings Access": "允许修改界面设置",
+	"Interrupted after reload": "",
 	"Invalid file format.": "文件格式无效",
 	"Invalid JSON file": "JSON 文件格式无效",
 	"Invalid JSON format": "",

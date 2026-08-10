@@ -1458,6 +1458,7 @@
 	"Integrations": "Integraatiot",
 	"Interface": "Käyttöliittymä",
 	"Interface Settings Access": "Käyttöliittymän asetusten käyttöoikeus",
+	"Interrupted after reload": "",
 	"Invalid file format.": "Virheellinen tiedostomuoto.",
 	"Invalid JSON file": "Virheellinen JSON tiedosto",
 	"Invalid JSON format": "Virheellinen JSON muotoilu",

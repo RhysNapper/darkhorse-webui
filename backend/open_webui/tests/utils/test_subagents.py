@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from open_webui.utils import subagents
@@ -99,3 +101,115 @@ async def test_tee_subagent_event_emitter_keeps_child_event_running_when_forward
     await subagents.tee_subagent_event_emitter(child_event_emitter, broken_forwarder)(event)
 
     assert emitted == [event]
+
+
+@pytest.mark.asyncio
+async def test_finish_delegation_awaits_terminal_snapshot_before_returning():
+    events = []
+    persisted = asyncio.Event()
+
+    async def event_emitter(event):
+        events.append(event)
+        if event['type'] == 'status':
+            persisted.set()
+
+    subagents._active_delegations['deleg_test'] = {
+        'delegation_id': 'deleg_test',
+        'parent_message_id': 'parent_message',
+        'name': 'Inspect the panel',
+        'activity': 'Running',
+        'started_at': 1754700000.0,
+        'ended_at': None,
+        'outcome': None,
+        'event_emitter': event_emitter,
+    }
+
+    await subagents._finish_delegation('deleg_test', 'success', 'Completed')
+
+    assert persisted.is_set()
+    terminal_snapshot = events[-1]['data']['subagent_status']
+    assert terminal_snapshot == {
+        'delegation_id': 'deleg_test',
+        'parent_message_id': 'parent_message',
+        'name': 'Inspect the panel',
+        'activity': 'Completed',
+        'started_at': 1754700000.0,
+        'ended_at': terminal_snapshot['ended_at'],
+        'outcome': 'success',
+    }
+    assert 'deleg_test' not in subagents._active_delegations
+
+
+@pytest.mark.asyncio
+async def test_finish_delegation_waits_for_activity_snapshot_before_terminal_snapshot():
+    events = []
+    activity_started = asyncio.Event()
+    release_activity = asyncio.Event()
+
+    async def event_emitter(event):
+        events.append(event)
+        snapshot = event['data'].get('subagent_status')
+        if snapshot and snapshot['activity'] == 'Calling execute_command':
+            activity_started.set()
+            await release_activity.wait()
+
+    subagents._active_delegations['deleg_test'] = {
+        'delegation_id': 'deleg_test',
+        'parent_message_id': 'parent_message',
+        'name': 'Inspect the panel',
+        'activity': 'Calling execute_command',
+        'started_at': 1754700000.0,
+        'ended_at': None,
+        'outcome': None,
+        'event_emitter': event_emitter,
+    }
+    subagents._schedule_subagent_status_snapshot('deleg_test')
+    await activity_started.wait()
+
+    finish_task = asyncio.create_task(subagents._finish_delegation('deleg_test', 'success', 'Completed'))
+    await asyncio.sleep(0)
+    assert not finish_task.done()
+
+    release_activity.set()
+    await finish_task
+
+    snapshots = [event['data']['subagent_status'] for event in events if event['type'] == 'status']
+    assert [snapshot['activity'] for snapshot in snapshots] == ['Calling execute_command', 'Completed']
+
+
+@pytest.mark.asyncio
+async def test_background_timeout_settles_as_a_visible_error():
+    async def run_reserved():
+        await asyncio.Event().wait()
+
+    result, cancelled, activity = await subagents._run_background_with_timeout(run_reserved, 0.01)
+
+    assert result == {
+        'status': 'error',
+        'summary': '',
+        'error': 'Sub-agent timed out after 0.01 seconds.',
+    }
+    assert cancelled is False
+    assert activity == 'Timed out after 0.01s'
+
+
+@pytest.mark.asyncio
+async def test_finish_delegation_status_persistence_failure_is_fail_open(caplog):
+    async def broken_event_emitter(event):
+        raise RuntimeError('socket unavailable')
+
+    subagents._active_delegations['deleg_test'] = {
+        'delegation_id': 'deleg_test',
+        'parent_message_id': 'parent_message',
+        'name': 'Inspect the panel',
+        'activity': 'Running',
+        'started_at': 1754700000.0,
+        'ended_at': None,
+        'outcome': None,
+        'event_emitter': broken_event_emitter,
+    }
+
+    await subagents._finish_delegation('deleg_test', 'error', 'Failed')
+
+    assert 'Unable to forward subagent status for deleg_test' in caplog.text
+    assert 'deleg_test' not in subagents._active_delegations

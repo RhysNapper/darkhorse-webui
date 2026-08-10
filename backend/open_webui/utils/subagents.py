@@ -148,8 +148,6 @@ def _schedule_subagent_status_snapshot(delegation_id: str) -> None:
     try:
         task = asyncio.create_task(emit_after_previous())
         delegation['forward_task'] = task
-        if snapshot['ended_at'] is not None:
-            task.add_done_callback(lambda _: _active_delegations.pop(delegation_id, None))
     except Exception:
         log.exception('Unable to schedule subagent status for %s', delegation_id)
 
@@ -216,14 +214,55 @@ def tee_subagent_event_emitter(event_emitter, forwarder):
     return tee
 
 
-def _finish_delegation(delegation_id: str, outcome: str, activity: str) -> None:
+async def _emit_current_subagent_status_snapshot(delegation_id: str) -> None:
+    delegation = _active_delegations.get(delegation_id)
+    if not delegation:
+        return
+
+    try:
+        await _emit_subagent_status_snapshot(
+            delegation.get('event_emitter'),
+            _subagent_status_payload(delegation),
+        )
+    except Exception:
+        log.exception('Unable to emit subagent status for %s', delegation_id)
+
+
+async def _finish_delegation(delegation_id: str, outcome: str, activity: str) -> None:
     delegation = _active_delegations.get(delegation_id)
     if not delegation:
         return
     delegation['activity'] = activity
     delegation['ended_at'] = time.time()
     delegation['outcome'] = outcome
-    _schedule_subagent_status_snapshot(delegation_id)
+
+    previous_task = delegation.get('forward_task')
+    if previous_task:
+        try:
+            await previous_task
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            log.exception('Unable to await pending subagent status for %s', delegation_id)
+
+    try:
+        await _emit_current_subagent_status_snapshot(delegation_id)
+    except Exception:
+        log.exception('Unable to settle subagent status for %s', delegation_id)
+    finally:
+        _active_delegations.pop(delegation_id, None)
+
+
+async def _run_background_with_timeout(run_reserved, max_duration_seconds: int) -> tuple[dict, bool, str | None]:
+    try:
+        return await asyncio.wait_for(run_reserved(), timeout=max_duration_seconds), False, None
+    except asyncio.CancelledError:
+        return {'status': 'interrupted', 'summary': '', 'error': 'cancelled'}, True, None
+    except asyncio.TimeoutError:
+        reason = f'Sub-agent timed out after {max_duration_seconds} seconds.'
+        return {'status': 'error', 'summary': '', 'error': reason}, False, f'Timed out after {max_duration_seconds}s'
+    except Exception as exc:
+        return {'status': 'error', 'summary': '', 'error': str(exc)}, False, None
 
 
 def _build_request(source: Request, user_id: str, *, internal: bool) -> Request:
@@ -474,12 +513,14 @@ async def delegate(
         'subagents.max_async',
         'subagents.max_iterations',
         'subagents.max_output',
+        'subagents.max_duration_seconds',
         'subagents.system_prompt',
     )
     max_concurrent = int(config.get('subagents.max_concurrent') or 20)
     max_async = int(config.get('subagents.max_async') or 20)
     max_iterations = int(config.get('subagents.max_iterations') or 30)
     max_output = int(config.get('subagents.max_output') or 30_000)
+    max_duration_seconds = max(1, int(config.get('subagents.max_duration_seconds') or 900))
     if max_concurrent != -1:
         max_concurrent = max(1, max_concurrent)
     if max_async != -1:
@@ -608,6 +649,7 @@ async def delegate(
             'outcome': None,
             'event_emitter': parent_event_emitter,
         }
+        await _emit_current_subagent_status_snapshot(delegation_id)
 
     async def run_reserved() -> dict:
         try:
@@ -712,23 +754,20 @@ async def delegate(
 
     async def run_background() -> dict:
         started_at = time.time()
-        cancelled = False
-        try:
-            result = await run_reserved()
-        except asyncio.CancelledError:
-            result = {'status': 'interrupted', 'summary': '', 'error': 'cancelled'}
-            cancelled = True
-        except Exception as exc:
-            result = {'status': 'error', 'summary': '', 'error': str(exc)}
+        result, cancelled, terminal_activity = await _run_background_with_timeout(
+            run_reserved,
+            max_duration_seconds,
+        )
 
         result_status = result.get('status', 'completed')
         outcome = (
             'success' if result_status == 'completed' else 'cancelled' if result_status == 'interrupted' else 'error'
         )
-        _finish_delegation(
+        await _finish_delegation(
             delegation_id,
             outcome,
-            'Completed' if outcome == 'success' else 'Cancelled' if outcome == 'cancelled' else 'Failed',
+            terminal_activity
+            or ('Completed' if outcome == 'success' else 'Cancelled' if outcome == 'cancelled' else 'Failed'),
         )
         await _emit_parent_subagent_status(
             parent_event_emitter,
@@ -867,7 +906,6 @@ async def delegate(
         return f'Error: {exc}'
 
     if background:
-        _schedule_subagent_status_snapshot(delegation_id)
         await _emit_parent_subagent_status(
             parent_event_emitter,
             delegation_id,

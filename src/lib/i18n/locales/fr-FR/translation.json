@@ -1469,6 +1469,7 @@
 	"Integrations": "Intégrations",
 	"Interface": "Interface utilisateur",
 	"Interface Settings Access": "Accès aux paramètres de l'interface",
+	"Interrupted after reload": "",
 	"Invalid file format.": "Format de fichier non valide.",
 	"Invalid JSON file": "Fichier JSON non valide",
 	"Invalid JSON format": "",

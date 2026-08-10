@@ -4,16 +4,10 @@
 
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 	import Sparkles from '$lib/components/icons/Sparkles.svelte';
-
-	type SubagentStatus = {
-		delegation_id: string;
-		parent_message_id: string;
-		name: string;
-		activity: string;
-		started_at: number;
-		ended_at: number | null;
-		outcome: 'success' | 'error' | 'cancelled' | null;
-	};
+	import {
+		isLiveSubagentStatus,
+		type SubagentStatus
+	} from '$lib/components/chat/Messages/subagentStatus';
 
 	const i18n =
 		getContext<Readable<{ t: (value: string, options?: Record<string, unknown>) => string }>>(
@@ -59,7 +53,8 @@
 		}
 		return Object.values(statuses).sort((a, b) => a.started_at - b.started_at);
 	})();
-	$: runningCount = rows.filter((row) => row.ended_at == null).length;
+	$: liveDelegationIds = new Set(Object.keys(subagentStatuses ?? {}));
+	$: runningCount = rows.filter((row) => isLiveSubagentStatus(row, liveDelegationIds)).length;
 
 	const stopTimer = () => {
 		if (timer) {
@@ -73,7 +68,7 @@
 			return;
 		}
 
-		if (rows.some((row) => row.ended_at == null)) {
+		if (rows.some((row) => isLiveSubagentStatus(row, liveDelegationIds))) {
 			now = Date.now() / 1000;
 			if (!timer) {
 				timer = setInterval(() => {
@@ -131,9 +126,13 @@
 						<span class="shrink-0 font-normal text-gray-600 dark:text-gray-300">{row.name}</span>
 						<span class="shrink-0 text-gray-300 dark:text-gray-600">·</span>
 						<span class="min-w-0 flex-1 truncate">{row.activity}</span>
-						{#if row.ended_at == null}
+						{#if isLiveSubagentStatus(row, liveDelegationIds)}
 							<span class="shrink-0 font-mono text-[0.6875rem] text-gray-400 dark:text-gray-600"
 								>{elapsed(row)}</span
+							>
+						{:else if row.ended_at == null}
+							<span class="shrink-0 text-[0.6875rem] text-gray-400 dark:text-gray-600"
+								>{$i18n.t('Interrupted after reload')}</span
 							>
 						{:else}
 							<span class="shrink-0 text-[0.6875rem] text-gray-400 dark:text-gray-600"

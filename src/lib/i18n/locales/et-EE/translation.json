@@ -1458,6 +1458,7 @@
 	"Integrations": "Integratsioonid",
 	"Interface": "Kasutajaliides",
 	"Interface Settings Access": "Kasutajaliidese seadete juurdepääs",
+	"Interrupted after reload": "",
 	"Invalid file format.": "Vigane failiformaat.",
 	"Invalid JSON file": "Vigane JSON-fail",
 	"Invalid JSON format": "",
