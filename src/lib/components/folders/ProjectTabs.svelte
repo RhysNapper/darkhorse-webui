@@ -105,9 +105,7 @@
 						stroke-linejoin="round"
 						class="w-6 h-6"
 					>
-						<path
-							d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"
-						/>
+						<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
 					</svg>
 				</div>
 				<div class="min-w-0 flex-1">
@@ -143,7 +141,8 @@
 							data-dh-tab={tab}
 							data-dh-active={activeTab === tab ? 'true' : 'false'}
 							style="pointer-events: auto; cursor: pointer;"
-							class="px-4 py-3 text-sm font-medium transition-colors relative z-10 {activeTab === tab
+							class="px-4 py-3 text-sm font-medium transition-colors relative z-10 {activeTab ===
+							tab
 								? 'text-gray-900 dark:text-white'
 								: 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}"
 							on:click|stopPropagation={() => selectTab(tab)}

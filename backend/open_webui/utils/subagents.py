@@ -650,8 +650,8 @@ async def delegate(
                 'variables': run.get('variables') or {},
             }
             if background:
-                form_data['subagent_status_forwarder'] = (
-                    lambda event_data: _forward_child_event(delegation_id, event_data)
+                form_data['subagent_status_forwarder'] = lambda event_data: _forward_child_event(
+                    delegation_id, event_data
                 )
             if run.get('terminal_id'):
                 form_data['terminal_id'] = run['terminal_id']
@@ -723,11 +723,7 @@ async def delegate(
 
         result_status = result.get('status', 'completed')
         outcome = (
-            'success'
-            if result_status == 'completed'
-            else 'cancelled'
-            if result_status == 'interrupted'
-            else 'error'
+            'success' if result_status == 'completed' else 'cancelled' if result_status == 'interrupted' else 'error'
         )
         _finish_delegation(
             delegation_id,

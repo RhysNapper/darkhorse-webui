@@ -1758,11 +1758,7 @@ async def propose_plan(
             darkhorse_meta = dict(meta.get('darkhorse') or {})
             existing = darkhorse_meta.get('plan_approval')
 
-            if (
-                isinstance(existing, dict)
-                and existing.get('id') == plan_id
-                and existing.get('resolved') is True
-            ):
+            if isinstance(existing, dict) and existing.get('id') == plan_id and existing.get('resolved') is True:
                 return
 
             state = {

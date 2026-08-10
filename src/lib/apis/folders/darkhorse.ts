@@ -121,10 +121,7 @@ export async function startFolderChat(
 		// Lazy import so this helper stays cheap for callers that never use it.
 		const { createNewChat } = await import('$lib/apis/chats');
 
-		const chosenModel =
-			model?.trim() ||
-			folder?.data?.model_ids?.[0] ||
-			'orchestrator';
+		const chosenModel = model?.trim() || folder?.data?.model_ids?.[0] || 'orchestrator';
 
 		const now = Math.floor(Date.now() / 1000);
 		const userMessageId = crypto.randomUUID();

@@ -15,10 +15,7 @@
 	import relativeTime from 'dayjs/plugin/relativeTime';
 
 	import { getSharedFolderChats } from '$lib/apis/folders';
-	import {
-		getFolderDataExtensions,
-		setFolderDataExtensions
-	} from '$lib/apis/folders/darkhorse';
+	import { getFolderDataExtensions, setFolderDataExtensions } from '$lib/apis/folders/darkhorse';
 	import { config, models, settings, selectedFolder as selectedFolderStore } from '$lib/stores';
 	import { generateOverviewSummary } from '$lib/apis/folders/darkhorse-p5';
 	import { HOOK_SUMMARY_MARKER } from '$lib/components/folders/contract';
@@ -71,7 +68,10 @@
 		try {
 			const userPick = $settings?.models?.[0];
 			if (userPick && availableModels.some((m) => m.id === userPick)) return userPick;
-			const adminPick = ($config?.default_models ?? '').split(',').map((s) => s.trim()).filter(Boolean)[0];
+			const adminPick = ($config?.default_models ?? '')
+				.split(',')
+				.map((s) => s.trim())
+				.filter(Boolean)[0];
 			if (adminPick && availableModels.some((m) => m.id === adminPick)) return adminPick;
 		} catch (e) {
 			console.error('OverviewTab: resolveMasterDefaultId failed', e);
@@ -163,8 +163,7 @@
 		if (!searchQuery.trim()) return true;
 		const q = searchQuery.toLowerCase();
 		return (
-			s.title.toLowerCase().includes(q) ||
-			(s.tags ?? []).some((t) => t.toLowerCase().includes(q))
+			s.title.toLowerCase().includes(q) || (s.tags ?? []).some((t) => t.toLowerCase().includes(q))
 		);
 	});
 
@@ -175,7 +174,7 @@
 			const res: any = await getSharedFolderChats(localStorage.token, folder.id, {}).catch(
 				() => null
 			);
-			const list: any[] = Array.isArray(res) ? res : res?.chats ?? [];
+			const list: any[] = Array.isArray(res) ? res : (res?.chats ?? []);
 			sessions = list.map((c: any) => ({
 				id: c.id,
 				title: c.title ?? c.chat?.title ?? '(untitled)',
@@ -305,8 +304,7 @@
 			</button>
 			<button
 				type="button"
-				class="px-3 py-1.5 text-sm rounded-full border transition-colors {sessionFilter ===
-				'yours'
+				class="px-3 py-1.5 text-sm rounded-full border transition-colors {sessionFilter === 'yours'
 					? 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white'
 					: 'border-transparent text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-850'}"
 				on:click={() => (sessionFilter = 'yours')}
@@ -556,7 +554,9 @@
 					</button>
 				</div>
 				{#if ext.system_prompt}
-					<div class="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed line-clamp-8">
+					<div
+						class="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed line-clamp-8"
+					>
 						{ext.system_prompt}
 					</div>
 				{:else}

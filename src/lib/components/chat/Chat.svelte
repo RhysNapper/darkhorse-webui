@@ -1157,7 +1157,7 @@
 					} else {
 						toast.info(toastContent);
 					}
-				// DARKHORSE:SUBAGENT-START
+					// DARKHORSE:SUBAGENT-START
 				} else if (type === 'subagent:status') {
 					if (data?.delegation_id) {
 						const existing = message.subagentStatuses?.[data.delegation_id];
@@ -1171,7 +1171,7 @@
 							};
 						}
 					}
-				// DARKHORSE:SUBAGENT-END
+					// DARKHORSE:SUBAGENT-END
 				} else if (type === 'confirmation') {
 					eventCallback = cb;
 
@@ -1181,7 +1181,7 @@
 
 					eventConfirmationTitle = data.title;
 					eventConfirmationMessage = data.message;
-				// DARKHORSE:PLAN-START
+					// DARKHORSE:PLAN-START
 				} else if (type === 'plan:confirm') {
 					if (!data?.id) {
 						console.warn('Ignoring malformed plan confirmation event');
@@ -1211,7 +1211,7 @@
 						}
 					};
 					showPendingPlanApproval(planApproval);
-				// DARKHORSE:PLAN-END
+					// DARKHORSE:PLAN-END
 				} else if (type === 'execute') {
 					eventCallback = cb;
 

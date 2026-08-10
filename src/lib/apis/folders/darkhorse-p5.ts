@@ -65,7 +65,10 @@ export const generateOverviewSummary: OverviewSummarizer = async (
 				chatTitles = chats.chats.map((c: any) => c?.title).filter(Boolean);
 			}
 		} catch (err) {
-			console.warn('[darkhorse-p5] generateOverviewSummary: failed to load recent chats, continuing:', err);
+			console.warn(
+				'[darkhorse-p5] generateOverviewSummary: failed to load recent chats, continuing:',
+				err
+			);
 			chatTitles = [];
 		}
 
@@ -109,7 +112,10 @@ export const generateOverviewSummary: OverviewSummarizer = async (
 				}
 			});
 		} catch (err) {
-			console.error('[darkhorse-p5] generateOverviewSummary: failed to persist summary, returning it anyway:', err);
+			console.error(
+				'[darkhorse-p5] generateOverviewSummary: failed to persist summary, returning it anyway:',
+				err
+			);
 		}
 
 		return text;

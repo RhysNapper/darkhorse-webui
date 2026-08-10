@@ -77,7 +77,9 @@
 	}
 
 	function fileName(file: any): string {
-		return file?.meta?.name ?? file?.filename ?? file?.meta?.original_name ?? file?.id ?? 'Untitled';
+		return (
+			file?.meta?.name ?? file?.filename ?? file?.meta?.original_name ?? file?.id ?? 'Untitled'
+		);
 	}
 
 	function fileModifiedTitle(file: any): string {
@@ -195,7 +197,9 @@
 			const knowledgeId = knowledge?.id;
 			if (!knowledgeId) throw new Error('Collection creation returned no ID');
 
-			const persistedFolder = await setFolderDataExtensions(token, folder, { knowledge_id: knowledgeId });
+			const persistedFolder = await setFolderDataExtensions(token, folder, {
+				knowledge_id: knowledgeId
+			});
 			if (!persistedFolder) throw new Error('Could not save the collection link');
 
 			// Keep this tab reactive immediately, even when its parent retains the prior folder object.
@@ -288,7 +292,11 @@
 					if (!fileId || uploadedFile?.error) throw new Error('Upload returned no usable file ID');
 
 					try {
-						const linkedFile = await addFileToKnowledgeById(localStorage.token, knowledgeId, fileId);
+						const linkedFile = await addFileToKnowledgeById(
+							localStorage.token,
+							knowledgeId,
+							fileId
+						);
 						if (!linkedFile) throw new Error('Could not add file to knowledge collection');
 					} catch (e) {
 						console.error(`FilesTab: failed to link ${file.name}`, e);
@@ -502,12 +510,13 @@
 						No files yet — upload a document to create this project's collection.
 					</div>
 				{:else}
-
 					{#if files.length === 0}
 						<div class="py-5 text-sm opacity-60">No files in this project yet.</div>
 					{:else}
 						{#each files as file}
-							<div class="flex min-h-11 items-center gap-2 border-b border-gray-100 px-2 py-2 text-sm dark:border-gray-850">
+							<div
+								class="flex min-h-11 items-center gap-2 border-b border-gray-100 px-2 py-2 text-sm dark:border-gray-850"
+							>
 								<button
 									type="button"
 									class="flex min-w-0 flex-1 items-center gap-2 text-left transition-colors hover:text-gray-950 dark:hover:text-white"
@@ -515,7 +524,10 @@
 									on:click={() => openFilePreview(file)}
 								>
 									<Document className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
-									<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-100" title={fileName(file)}>
+									<span
+										class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-100"
+										title={fileName(file)}
+									>
 										{fileName(file)}
 									</span>
 									<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
@@ -558,7 +570,7 @@
 							</button>
 						</div>
 					{/if}
-					{/if}
+				{/if}
 			</div>
 
 			{#if draggingFiles}

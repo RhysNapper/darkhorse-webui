@@ -29,15 +29,19 @@ def test_subagent_status_payload_matches_the_panel_contract():
 
 
 def test_child_event_activity_prefers_status_and_tool_call_phase_text():
-    assert subagents._child_event_activity(
-        {'type': 'status', 'data': {'description': 'Checking ShellCheck'}}
-    ) == 'Checking ShellCheck'
-    assert subagents._child_event_activity(
-        {
-            'type': 'chat:completion',
-            'data': {'tool_calls': [{'function': {'name': 'execute_command'}}]},
-        }
-    ) == 'Calling execute_command'
+    assert (
+        subagents._child_event_activity({'type': 'status', 'data': {'description': 'Checking ShellCheck'}})
+        == 'Checking ShellCheck'
+    )
+    assert (
+        subagents._child_event_activity(
+            {
+                'type': 'chat:completion',
+                'data': {'tool_calls': [{'function': {'name': 'execute_command'}}]},
+            }
+        )
+        == 'Calling execute_command'
+    )
 
 
 @pytest.mark.asyncio

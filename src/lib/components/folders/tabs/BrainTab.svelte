@@ -67,13 +67,10 @@
 		return counts;
 	}, {});
 
-	$: memoriesByCategory = allMemories.reduce<Record<string, BrainMemory[]>>(
-		(groups, memory) => {
-			(groups[memory.category] ??= []).push(memory);
-			return groups;
-		},
-		{}
-	);
+	$: memoriesByCategory = allMemories.reduce<Record<string, BrainMemory[]>>((groups, memory) => {
+		(groups[memory.category] ??= []).push(memory);
+		return groups;
+	}, {});
 
 	$: currentMemories = selectedCategory === 'all' ? allMemories : categoryMemories;
 	$: projectName = folder?.name?.trim() || 'this Project';
@@ -202,7 +199,7 @@
 			showMemoryModal = false;
 			selectedMemory = null;
 			memoryPendingRemoval = null;
-			toast.success('Removed from this Project\'s Brain');
+			toast.success("Removed from this Project's Brain");
 
 			await loadMemories('all');
 			if (selectedCategory !== 'all') await loadMemories(selectedCategory);
@@ -225,16 +222,25 @@
 	}}
 >
 	<div class="flex-1 text-sm leading-relaxed text-gray-500 dark:text-gray-400">
-		Remove this from the <span class="font-medium text-gray-700 dark:text-gray-200">{projectName}</span>
-		Brain? The memory stays in your Global Memory and other chats can still recall it. Only the Brain page
-		for this Project is removed.
+		Remove this from the <span class="font-medium text-gray-700 dark:text-gray-200"
+			>{projectName}</span
+		>
+		Brain? The memory stays in your Global Memory and other chats can still recall it. Only the Brain
+		page for this Project is removed.
 	</div>
 </ConfirmDialog>
 
-<Modal bind:show={showMemoryModal} size="md" containerClassName="p-3" className="bg-white dark:bg-gray-900 rounded-3xl">
+<Modal
+	bind:show={showMemoryModal}
+	size="md"
+	containerClassName="p-3"
+	className="bg-white dark:bg-gray-900 rounded-3xl"
+>
 	{#if selectedMemory}
 		<div class="w-full p-5 dark:text-gray-300">
-			<div class="flex items-start justify-between gap-4 border-b border-gray-100 pb-4 dark:border-gray-850">
+			<div
+				class="flex items-start justify-between gap-4 border-b border-gray-100 pb-4 dark:border-gray-850"
+			>
 				<div class="min-w-0">
 					<h2 class="line-clamp-2 text-lg font-medium text-gray-900 dark:text-white">
 						{memoryTitle(selectedMemory)}
@@ -255,11 +261,15 @@
 				</button>
 			</div>
 
-			<div class="max-h-[48vh] overflow-y-auto py-4 text-sm leading-relaxed text-gray-700 dark:text-gray-200">
+			<div
+				class="max-h-[48vh] overflow-y-auto py-4 text-sm leading-relaxed text-gray-700 dark:text-gray-200"
+			>
 				<div class="whitespace-pre-wrap break-words">{selectedMemory.text}</div>
 			</div>
 
-			<div class="flex flex-col gap-4 border-t border-gray-100 pt-4 dark:border-gray-850 sm:flex-row sm:items-end sm:justify-between">
+			<div
+				class="flex flex-col gap-4 border-t border-gray-100 pt-4 dark:border-gray-850 sm:flex-row sm:items-end sm:justify-between"
+			>
 				<div class="grid gap-1 text-xs text-gray-500 dark:text-gray-400">
 					<div>Created {fullDate(selectedMemory.created_at)}</div>
 					<div>Updated {fullDate(selectedMemory.updated_at)}</div>
@@ -278,7 +288,9 @@
 </Modal>
 
 <div class="mx-auto max-w-6xl px-6 py-8">
-	<div class="mb-6 rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
+	<div
+		class="mb-6 rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900"
+	>
 		<h2 class="text-lg font-medium text-gray-900 dark:text-white">Brain</h2>
 		<p class="mt-1 max-w-2xl text-sm leading-relaxed text-gray-500 dark:text-gray-400">
 			Organised memory based on your sessions and connectors, used by Computer
@@ -287,7 +299,9 @@
 
 	<div class="grid grid-cols-[260px_minmax(0,1fr)] gap-8 max-[900px]:grid-cols-1">
 		<aside class="min-w-0 max-[900px]:hidden" aria-label="Brain page tree">
-			<div class="flex min-h-[420px] flex-col rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900">
+			<div
+				class="flex min-h-[420px] flex-col rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900"
+			>
 				<button
 					type="button"
 					class={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors ${
@@ -299,7 +313,9 @@
 				>
 					<Document className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
 					<span class="min-w-0 flex-1">All</span>
-					<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">{totalMemories} pages</span>
+					<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400"
+						>{totalMemories} pages</span
+					>
 				</button>
 
 				<div class="mt-2 border-t border-gray-100 pt-2 dark:border-gray-850">
@@ -341,7 +357,9 @@
 							</div>
 
 							{#if expandedCategories[category.key]}
-								<div class="ml-6 mt-1 space-y-0.5 border-l border-gray-100 pl-2 dark:border-gray-850">
+								<div
+									class="ml-6 mt-1 space-y-0.5 border-l border-gray-100 pl-2 dark:border-gray-850"
+								>
 									{#each (memoriesByCategory[category.key] ?? []).slice(0, 6) as memory (memory.id)}
 										<button
 											type="button"
@@ -387,7 +405,8 @@
 						{selectedCategory === 'all' ? 'All pages' : categoryLabel(selectedCategory)}
 					</h3>
 					<p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-						{selectedCategory === 'all' ? totalMemories : currentMemories.length} page{(selectedCategory === 'all'
+						{selectedCategory === 'all' ? totalMemories : currentMemories.length} page{(selectedCategory ===
+						'all'
 							? totalMemories
 							: currentMemories.length) === 1
 							? ''
@@ -448,9 +467,14 @@
 			{/if}
 
 			{#if loading}
-				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Loading Brain pages">
+				<div
+					class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3"
+					aria-label="Loading Brain pages"
+				>
 					{#each Array(6) as _}
-						<div class="h-40 animate-pulse rounded-xl border border-gray-100 bg-gray-50 p-4 dark:border-gray-850 dark:bg-gray-900">
+						<div
+							class="h-40 animate-pulse rounded-xl border border-gray-100 bg-gray-50 p-4 dark:border-gray-850 dark:bg-gray-900"
+						>
 							<div class="h-3 w-16 rounded bg-gray-200 dark:bg-gray-800"></div>
 							<div class="mt-4 h-4 w-4/5 rounded bg-gray-200 dark:bg-gray-800"></div>
 							<div class="mt-2 h-3 w-full rounded bg-gray-200 dark:bg-gray-800"></div>
@@ -459,15 +483,21 @@
 					{/each}
 				</div>
 			{:else if totalMemories === 0 && !degraded}
-				<div class="flex min-h-[280px] items-center justify-center px-6 text-center text-sm leading-relaxed text-gray-500 dark:text-gray-400">
+				<div
+					class="flex min-h-[280px] items-center justify-center px-6 text-center text-sm leading-relaxed text-gray-500 dark:text-gray-400"
+				>
 					This Project's Brain is empty. Chat in this Project to build it up.
 				</div>
 			{:else if selectedCategory !== 'all' && currentMemories.length === 0}
-				<div class="flex min-h-[240px] items-center justify-center text-sm text-gray-500 dark:text-gray-400">
+				<div
+					class="flex min-h-[240px] items-center justify-center text-sm text-gray-500 dark:text-gray-400"
+				>
 					No pages
 				</div>
 			{:else if selectedCategory === 'all' && currentMemories.length === 0}
-				<div class="flex min-h-[240px] items-center justify-center text-sm text-gray-500 dark:text-gray-400">
+				<div
+					class="flex min-h-[240px] items-center justify-center text-sm text-gray-500 dark:text-gray-400"
+				>
 					No pages
 				</div>
 			{:else if selectedCategory === 'all' && viewMode === 'grid'}
@@ -477,8 +507,12 @@
 						{#if memories.length > 0}
 							<section aria-label={category.label}>
 								<div class="mb-3 flex items-center justify-between">
-									<h4 class="text-sm font-medium text-gray-700 dark:text-gray-200">{category.label}</h4>
-									<span class="text-xs text-gray-500 dark:text-gray-400">{memories.length} pages</span>
+									<h4 class="text-sm font-medium text-gray-700 dark:text-gray-200">
+										{category.label}
+									</h4>
+									<span class="text-xs text-gray-500 dark:text-gray-400"
+										>{memories.length} pages</span
+									>
 								</div>
 								<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
 									{#each memories as memory (memory.id)}
@@ -488,14 +522,18 @@
 											on:click={() => openMemory(memory)}
 										>
 											<div class="flex items-start justify-between gap-3">
-												<h5 class="line-clamp-2 text-sm font-medium leading-snug text-gray-900 dark:text-gray-100">
+												<h5
+													class="line-clamp-2 text-sm font-medium leading-snug text-gray-900 dark:text-gray-100"
+												>
 													{memoryTitle(memory)}
 												</h5>
 												<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
 													{relativeDate(memory.updated_at ?? memory.created_at)}
 												</span>
 											</div>
-											<p class="mt-3 line-clamp-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+											<p
+												class="mt-3 line-clamp-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400"
+											>
 												{memoryPreview(memory)}
 											</p>
 										</button>
@@ -527,7 +565,9 @@
 										</span>
 									{/if}
 								</div>
-								<p class="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">{memoryPreview(memory)}</p>
+								<p class="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">
+									{memoryPreview(memory)}
+								</p>
 							</div>
 							<span class="shrink-0 text-xs text-gray-500 dark:text-gray-400">
 								{relativeDate(memory.updated_at ?? memory.created_at)}

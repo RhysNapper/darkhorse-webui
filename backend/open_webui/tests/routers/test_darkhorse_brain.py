@@ -172,9 +172,7 @@ def test_get_memories_paginates(client, monkeypatch):
     rows = [memory(f'mem-{n}', 'concept') for n in range(5)]
     install_mem0(monkeypatch, [(200, {'results': rows})])
 
-    response = client.get(
-        '/api/v1/darkhorse/brain/p1-verify/memories?page=2&page_size=2'
-    )
+    response = client.get('/api/v1/darkhorse/brain/p1-verify/memories?page=2&page_size=2')
 
     body = response.json()
     assert [item['id'] for item in body['items']] == ['mem-2', 'mem-3']
@@ -255,9 +253,7 @@ def test_get_memories_category_filter_includes_normalised_rows(client, monkeypat
 
     install_mem0(monkeypatch, [(200, {'results': [legacy, entity]})])
 
-    body = client.get(
-        '/api/v1/darkhorse/brain/p1-verify/memories?category=concept'
-    ).json()
+    body = client.get('/api/v1/darkhorse/brain/p1-verify/memories?category=concept').json()
 
     assert [item['id'] for item in body['items']] == ['mem-legacy']
     assert body['total'] == 1
@@ -278,11 +274,7 @@ def test_get_memories_total_equals_sum_of_category_groups(client, monkeypatch):
 
     body = client.get('/api/v1/darkhorse/brain/p1-verify/memories').json()
 
-    grouped = sum(
-        1
-        for item in body['items']
-        if item['category'] in ('concept', 'entity', 'workstream')
-    )
+    grouped = sum(1 for item in body['items'] if item['category'] in ('concept', 'entity', 'workstream'))
     assert grouped == body['total'] == 4
 
 

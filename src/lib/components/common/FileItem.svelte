@@ -163,17 +163,17 @@
 					? 'text-gray-800 dark:text-gray-100'
 					: 'text-gray-500'}"
 			>
-					{#if resolvedDisplayType === 'file'}
-						{$i18n.t('File')}
-					{:else if resolvedDisplayType === 'note'}
-						{$i18n.t('Note')}
-					{:else if resolvedDisplayType === 'doc'}
-						{$i18n.t('Document')}
-					{:else if resolvedDisplayType === 'collection'}
-						{$i18n.t('Collection')}
-					{:else}
-						<span class=" capitalize line-clamp-1">{resolvedDisplayType}</span>
-					{/if}
+				{#if resolvedDisplayType === 'file'}
+					{$i18n.t('File')}
+				{:else if resolvedDisplayType === 'note'}
+					{$i18n.t('Note')}
+				{:else if resolvedDisplayType === 'doc'}
+					{$i18n.t('Document')}
+				{:else if resolvedDisplayType === 'collection'}
+					{$i18n.t('Collection')}
+				{:else}
+					<span class=" capitalize line-clamp-1">{resolvedDisplayType}</span>
+				{/if}
 				{#if size}
 					<span class="capitalize">{formatFileSize(size)}</span>
 				{/if}

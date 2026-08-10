@@ -122,7 +122,13 @@
 				aria-current={activeSection === 'context' ? 'page' : undefined}
 				on:click={() => (activeSection = 'context')}
 			>
-				<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" class="w-5 h-5" aria-hidden="true">
+				<svg
+					viewBox="0 0 20 20"
+					fill="none"
+					stroke="currentColor"
+					class="w-5 h-5"
+					aria-hidden="true"
+				>
 					<rect x="3.5" y="3.5" width="13" height="13" rx="1.5" stroke-width="1.5" />
 					<path d="M7 7.5h6M7 10h6M7 12.5h3.5" stroke-width="1.5" stroke-linecap="round" />
 				</svg>
@@ -137,7 +143,13 @@
 				aria-current={activeSection === 'memory' ? 'page' : undefined}
 				on:click={() => (activeSection = 'memory')}
 			>
-				<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" class="w-5 h-5" aria-hidden="true">
+				<svg
+					viewBox="0 0 20 20"
+					fill="none"
+					stroke="currentColor"
+					class="w-5 h-5"
+					aria-hidden="true"
+				>
 					<path d="M10 16.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13Z" stroke-width="1.5" />
 					<path d="M10 6.5v3.75l2.5 1.5" stroke-width="1.5" stroke-linecap="round" />
 				</svg>
@@ -152,8 +164,18 @@
 				aria-current={activeSection === 'slack' ? 'page' : undefined}
 				on:click={() => (activeSection = 'slack')}
 			>
-				<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" class="w-5 h-5" aria-hidden="true">
-					<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v6a1.5 1.5 0 0 1-1.5 1.5H9l-3.5 3v-3H5.5A1.5 1.5 0 0 1 4 11.5v-6Z" stroke-width="1.5" stroke-linejoin="round" />
+				<svg
+					viewBox="0 0 20 20"
+					fill="none"
+					stroke="currentColor"
+					class="w-5 h-5"
+					aria-hidden="true"
+				>
+					<path
+						d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v6a1.5 1.5 0 0 1-1.5 1.5H9l-3.5 3v-3H5.5A1.5 1.5 0 0 1 4 11.5v-6Z"
+						stroke-width="1.5"
+						stroke-linejoin="round"
+					/>
 					<path d="M7 8.5h.01M10 8.5h.01M13 8.5h.01" stroke-width="2" stroke-linecap="round" />
 				</svg>
 				Slack and Teams
@@ -167,8 +189,18 @@
 				aria-current={activeSection === 'connectors' ? 'page' : undefined}
 				on:click={() => (activeSection = 'connectors')}
 			>
-				<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" class="w-5 h-5" aria-hidden="true">
-					<path d="M7.5 7.5 5.75 9.25a3 3 0 1 0 4.25 4.25l1.75-1.75M12.5 12.5l1.75-1.75a3 3 0 0 0-4.25-4.25L8.25 8.25" stroke-width="1.5" stroke-linecap="round" />
+				<svg
+					viewBox="0 0 20 20"
+					fill="none"
+					stroke="currentColor"
+					class="w-5 h-5"
+					aria-hidden="true"
+				>
+					<path
+						d="M7.5 7.5 5.75 9.25a3 3 0 1 0 4.25 4.25l1.75-1.75M12.5 12.5l1.75-1.75a3 3 0 0 0-4.25-4.25L8.25 8.25"
+						stroke-width="1.5"
+						stroke-linecap="round"
+					/>
 				</svg>
 				Connectors
 			</button>
@@ -181,7 +213,13 @@
 				aria-current={activeSection === 'skills' ? 'page' : undefined}
 				on:click={() => (activeSection = 'skills')}
 			>
-				<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" class="w-5 h-5" aria-hidden="true">
+				<svg
+					viewBox="0 0 20 20"
+					fill="none"
+					stroke="currentColor"
+					class="w-5 h-5"
+					aria-hidden="true"
+				>
 					<rect x="4" y="4" width="5" height="5" rx="1" stroke-width="1.5" />
 					<rect x="11" y="11" width="5" height="5" rx="1" stroke-width="1.5" />
 					<path d="m8 12 4-4" stroke-width="1.5" stroke-linecap="round" />
@@ -191,14 +229,11 @@
 		</nav>
 
 		<div class="min-w-0">
-			<nav class="flex min-[900px]:hidden gap-2 overflow-x-auto pb-1" aria-label="Settings sections">
-				{#each [
-					['context', 'Context'],
-					['memory', 'Memory'],
-					['slack', 'Slack and Teams'],
-					['connectors', 'Connectors'],
-					['skills', 'Skills']
-				] as [section, label]}
+			<nav
+				class="flex min-[900px]:hidden gap-2 overflow-x-auto pb-1"
+				aria-label="Settings sections"
+			>
+				{#each [['context', 'Context'], ['memory', 'Memory'], ['slack', 'Slack and Teams'], ['connectors', 'Connectors'], ['skills', 'Skills']] as [section, label]}
 					<button
 						type="button"
 						class="shrink-0 rounded-lg px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-900 {activeSection ===
@@ -285,28 +320,36 @@
 					</div>
 				</div>
 			{:else if activeSection === 'memory'}
-				<div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
+				<div
+					class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"
+				>
 					<h2 class="text-base font-medium mb-2">Memory</h2>
 					<p class="text-sm text-gray-500 dark:text-gray-400">
 						Manage what this project remembers about you. Coming soon.
 					</p>
 				</div>
 			{:else if activeSection === 'slack'}
-				<div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
+				<div
+					class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"
+				>
 					<h2 class="text-base font-medium mb-2">Slack and Teams</h2>
 					<p class="text-sm text-gray-500 dark:text-gray-400">
 						Connect this project to a Slack channel or Teams chat. Coming soon.
 					</p>
 				</div>
 			{:else if activeSection === 'connectors'}
-				<div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
+				<div
+					class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"
+				>
 					<h2 class="text-base font-medium mb-2">Connectors</h2>
 					<p class="text-sm text-gray-500 dark:text-gray-400">
 						Attach external data sources to this project. Coming soon.
 					</p>
 				</div>
 			{:else if activeSection === 'skills'}
-				<div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
+				<div
+					class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"
+				>
 					<h2 class="text-base font-medium mb-2">Skills</h2>
 					<p class="text-sm text-gray-500 dark:text-gray-400">
 						Turn on specific skills for chats in this project. Coming soon.
@@ -317,13 +360,8 @@
 	</div>
 </div>
 
-<ConfirmDialog
-	bind:show={showDeleteConfirm}
-	title="Delete project?"
-	on:confirm={deleteProject}
->
+<ConfirmDialog bind:show={showDeleteConfirm} title="Delete project?" on:confirm={deleteProject}>
 	<div class="text-sm text-gray-500 flex-1">
-		This will permanently delete <span class="font-medium">{folder?.name}</span> and all of its
-		chats.
+		This will permanently delete <span class="font-medium">{folder?.name}</span> and all of its chats.
 	</div>
 </ConfirmDialog>

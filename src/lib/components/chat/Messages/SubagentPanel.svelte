@@ -15,9 +15,10 @@
 		outcome: 'success' | 'error' | 'cancelled' | null;
 	};
 
-	const i18n = getContext<Readable<{ t: (value: string, options?: Record<string, unknown>) => string }>>(
-		'i18n'
-	);
+	const i18n =
+		getContext<Readable<{ t: (value: string, options?: Record<string, unknown>) => string }>>(
+			'i18n'
+		);
 
 	export let statusHistory: { subagent_status?: SubagentStatus }[] = [];
 	export let subagentStatuses: Record<string, SubagentStatus> = {};
@@ -84,7 +85,7 @@
 		}
 	};
 
-	$: rows, syncTimer();
+	$: (rows, syncTimer());
 
 	onMount(() => {
 		syncTimer();
@@ -131,13 +132,11 @@
 						<span class="shrink-0 text-gray-300 dark:text-gray-600">·</span>
 						<span class="min-w-0 flex-1 truncate">{row.activity}</span>
 						{#if row.ended_at == null}
-							<span
-								class="shrink-0 font-mono text-[0.6875rem] text-gray-400 dark:text-gray-600"
+							<span class="shrink-0 font-mono text-[0.6875rem] text-gray-400 dark:text-gray-600"
 								>{elapsed(row)}</span
 							>
 						{:else}
-							<span
-								class="shrink-0 text-[0.6875rem] text-gray-400 dark:text-gray-600"
+							<span class="shrink-0 text-[0.6875rem] text-gray-400 dark:text-gray-600"
 								>{row.outcome}</span
 							>
 						{/if}

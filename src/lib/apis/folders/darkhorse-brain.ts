@@ -39,7 +39,9 @@ async function responseError(response: Response): Promise<Error & { status?: num
 		// Keep the HTTP status as the useful error when a response has no JSON body.
 	}
 
-	const error = new Error(detail || `Brain request failed with status ${response.status}`) as Error & {
+	const error = new Error(
+		detail || `Brain request failed with status ${response.status}`
+	) as Error & {
 		status?: number;
 	};
 	error.status = response.status;
